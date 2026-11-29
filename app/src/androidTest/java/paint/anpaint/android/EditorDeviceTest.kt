@@ -54,6 +54,10 @@ import org.catrobat.paintroid.classic.SnapEdge
 import org.catrobat.paintroid.classic.ClassicPaintActivity
 import org.catrobat.paintroid.classic.ImageFormat
 import org.catrobat.paintroid.classic.ImageDimensions
+import org.catrobat.paintroid.classic.ImageMemoryPolicy
+import org.catrobat.paintroid.classic.ImageResizeDialog
+import org.catrobat.paintroid.classic.ImportMemoryRequirements
+import org.catrobat.paintroid.classic.ImportPlan
 import org.catrobat.paintroid.classic.HeifCodec
 import org.catrobat.paintroid.classic.JxlCodec
 import org.catrobat.paintroid.classic.LegalInfo
@@ -282,6 +286,75 @@ class EditorDeviceTest {
             assertEquals(17,it.document.selection!!.image.width)
             assertEquals(PaintTool.SELECT,it.paintCanvas.tool)
             assertNull(it.lastIoError)
+        }
+    }
+
+    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
+    fun nomMinimumImportWarningUsesTheReviewedTextInTheNativeDialog() {
+        chooseAppLanguage("vi-Hani")
+        awaitState("Chữ Nôm editor is ready") {
+            it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
+                it.resources.configuration.locales[0].toLanguageTag()=="vi-Hani"
+        }
+        val expected="𣦍 𪥘 貝 戟 𡱩 頭 𠚢 𡮈 壹, 空 体 𢲫 影 尼 抵 整 𢯢 𥪝 界限 部𢖵 現在. 唉 毀 吧 用 影 源 𡮈 欣."
+        val mib=1024L*1024
+        val budget=8*mib
+        val resident=2*mib
+        val requirements=ImportMemoryRequirements(2*mib)
+        val dimensions=ImageDimensions(1600,1200)
+        val minimum=ImportPlan.create(dimensions,ImageDimensions(1,1))
+        val policy=ImageMemoryPolicy.calculate(512*mib,0,(budget+32*mib)*3,0,true)
+        assertEquals(budget,policy.workingBytes)
+        assertTrue(requirements.hasNativeWork)
+        assertTrue("Resident editing work puts even the minimum above the budget",
+            requirements.estimatedBytes(minimum,resident)>budget)
+        assertFalse(requirements.accepts(policy,minimum,resident))
+
+        var shown: android.app.AlertDialog?=null
+        lateinit var dialog: android.app.AlertDialog
+        var resized=false
+        var cancelled=0
+        try {
+            onMain { owner ->
+                assertEquals(expected,owner.getString(R.string.ui_no_resize_fits_decoder_memory))
+                // Deterministic admission pressure, with the installed production view.
+                // No decoding, enormous allocation, or document change is needed.
+                dialog=ImageResizeDialog(owner,dimensions,resident,{policy},
+                    resize={resized=true},cancel={cancelled++},memoryRequirements=requirements).show()
+                shown=dialog
+            }
+            awaitState("native localized minimum-size warning laid out") {
+                val message=dialog.window?.decorView?.findViewWithTag<TextView>("resize_estimate")
+                dialog.isShowing && dialog.window?.decorView?.hasWindowFocus()==true &&
+                    message?.layout!=null && message.text.toString().endsWith("\n"+expected)
+            }
+            val cancelBounds=Rect()
+            onMain { owner ->
+                val message=requireNotNull(dialog.window!!.decorView.findViewWithTag<TextView>("resize_estimate"))
+                message.requestRectangleOnScreen(Rect(0,0,message.width,message.height),true)
+                val layout=requireNotNull(message.layout)
+                assertEquals(message.text.length,layout.getLineEnd(layout.lineCount-1))
+                assertTrue((0 until layout.lineCount).all {layout.getEllipsisCount(it)==0})
+                for(codePoint in expected.codePoints().distinct().toArray()) {
+                    if(Character.UnicodeScript.of(codePoint)==Character.UnicodeScript.HAN) {
+                        assertTrue("Native warning font covers U+${codePoint.toString(16)}",
+                            message.paint.hasGlyph(String(Character.toChars(codePoint))))
+                    }
+                }
+                val messageBounds=Rect()
+                assertTrue("The warning can be scrolled into view",message.getGlobalVisibleRect(messageBounds))
+                assertFalse("Do not let the impossible resize proceed",
+                    dialog.getButton(android.R.id.button1).isEnabled)
+                val cancel=requireNotNull(dialog.getButton(android.R.id.button2))
+                assertEquals(owner.getString(R.string.ui_cancel),cancel.text.toString())
+                assertTrue(cancel.isEnabled && cancel.getGlobalVisibleRect(cancelBounds))
+                offsetToScreen(cancel,cancelBounds)
+            }
+            assertTrue(device.click(cancelBounds.centerX(),cancelBounds.centerY()))
+            awaitState("native Cancel dismisses the warning") { !dialog.isShowing && cancelled==1 }
+            onMain {assertFalse(resized)}
+        } finally {
+            onMain { shown?.takeIf { it.isShowing }?.dismiss() }
         }
     }
 
