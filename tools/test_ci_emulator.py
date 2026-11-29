@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
-from app_instrumentation_matrix import ASSEMBLY_HELP_PHASE, POSITION, POSITION_SHARDS, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS
+from app_instrumentation_matrix import ASSEMBLY_HELP, ASSEMBLY_HELP_PHASE, POSITION, POSITION_SHARDS, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS
 from unittest.mock import Mock, patch
 
 from run_android_instrumentation import declared_tests, restart_partition, source_tests_sha256
@@ -435,7 +435,7 @@ python3 tools/app_instrumentation_matrix.py --source-tests app/src/androidTest -
             ('paint.anpaint.android.EditorDeviceTest','ordinary'),
             ('paint.anpaint.android.FutureTest','future'),
             ('paint.anpaint.android.AcceptedCreditRestartSeedTest','seed'),
-            ('paint.anpaint.android.AcceptedCreditRestartVerifyTest','verify')} | {(VERTICAL,name) for name in VERTICAL_METHODS} | {(GALLERY_DRAFT,name) for name in GALLERY_METHODS} | {(GALLERY_VIEWPORT,GALLERY_VIEWPORT_METHOD)} | {(DIALOG,name) for name in DIALOG_METHODS} | {(COLOUR,name) for name in COLOUR_METHODS} | {(PAGE_COUNT,name) for name in PAGE_COUNT_METHODS} | {GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT} | set.union(*POSITION_SHARDS.values()))
+            ('paint.anpaint.android.AcceptedCreditRestartVerifyTest','verify')} | {(VERTICAL,name) for name in VERTICAL_METHODS} | {(GALLERY_DRAFT,name) for name in GALLERY_METHODS} | {(GALLERY_VIEWPORT,GALLERY_VIEWPORT_METHOD)} | {(DIALOG,name) for name in DIALOG_METHODS} | {(COLOUR,name) for name in COLOUR_METHODS} | {(PAGE_COUNT,name) for name in PAGE_COUNT_METHODS} | {GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, ASSEMBLY_HELP} | set.union(*POSITION_SHARDS.values()))
 
     def test_secondary_cleanup_timeout_still_retains_partial_diagnostics(self):
         process=Mock(pid=-1)

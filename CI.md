@@ -480,8 +480,8 @@ main/test APK and corresponding-source hashes, and the exact disjoint source-bou
 app report union. Exact-identity groups from earlier attempts of the same run may
 be reused; both positive attempt numbers are recorded and cannot be in the future.
 Missing/failed/duplicate methods, wrong selectors/deadlines,
-stale artifacts and SDK mismatches fail closed. All 49 declared methods remain
-required according to their existing SDK rules (the eligible subset on API30; all 49 on API35).
+stale artifacts and SDK mismatches fail closed. Every source-declared method is
+required according to its SDK eligibility and the explicit suite partition.
 Count/selector contracts and synthetic receipts do not prove Android execution
 or runtime. These
 checks cover native layout boxes and input, not pixel-level glyph clipping,
