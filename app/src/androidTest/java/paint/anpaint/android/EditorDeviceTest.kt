@@ -2983,6 +2983,7 @@ class EditorDeviceTest {
         verify("zoom_fit")
         click("navigate_draw")
         click("menu_Edit")
+        click("edit_category_CANVAS")
         click("command_Edit_1")
         verify("trim_fit")
         click("trim_cancel")
