@@ -32,7 +32,9 @@ GALLERY_METHODS = {
 POSITION = 'paint.anpaint.android.AssemblyPositionDeviceTest'
 CZECH_ASSEMBLY_PLACEMENT = (EDITOR, 'czechAssemblyKeepsTraySortSeparateFromCanvasAndExportOrder')
 HAKKA_IMPORT = (EDITOR, 'hakkaTaggedDibWarningKeepsTheEditingCanvasAndAllowsOpeningSrgbPng')
-API35_ORDINARY_EXCLUSIONS = {GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT}
+ASSEMBLY_HELP = (EDITOR, 'sixCorrectedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker')
+ASSEMBLY_HELP_PHASE = 'assembly-help'
+API35_ORDINARY_EXCLUSIONS = {GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, ASSEMBLY_HELP}
 POSITION_SHARDS = {
     'position-ainu-manchu': {(POSITION, method) for method in (
         'ainuKanaPositionTextAndNativeEditing', 'ainuLatinPositionTextAndNativeEditing',
@@ -69,9 +71,9 @@ DIALOG_METHODS = {
 API35_DIALOG_IDENTITIES = ({(DIALOG, method) for method in DIALOG_METHODS} |
                            {(COLOUR, method) for method in COLOUR_METHODS} |
                            {EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, HAKKA_IMPORT})
-PHASE_TIMEOUTS = {'ordinary': 210, 'gallery-draft': 90, 'gallery-viewport': 45, 'dialog': 300, 'page-chooser': 60,
+PHASE_TIMEOUTS = {'ordinary': 210, 'gallery-draft': 90, 'gallery-viewport': 45, 'dialog': 300, 'page-chooser': 60, ASSEMBLY_HELP_PHASE: 180,
                   **{phase: 180 for phase in (*VERTICAL_SHARDS, *POSITION_SHARDS)}, 'seed': 60, 'verify': 60}
-SELECTED_PHASES = {'gallery-draft', 'gallery-viewport', 'dialog', 'page-chooser', *VERTICAL_SHARDS, *POSITION_SHARDS}
+SELECTED_PHASES = {'gallery-draft', 'gallery-viewport', 'dialog', 'page-chooser', ASSEMBLY_HELP_PHASE, *VERTICAL_SHARDS, *POSITION_SHARDS}
 
 
 def phase_timeout(phase: str, sdk: int) -> int:
@@ -82,7 +84,7 @@ def selected_phases(parts: dict, group: str) -> dict:
     if group not in ('all', 'core', 'position'):
         raise ValueError('Unknown app report group')
     return {phase: value for phase, value in parts.items()
-            if group == 'all' or (phase in POSITION_SHARDS) == (group == 'position')}
+            if group == 'all' or (phase in POSITION_SHARDS or phase == ASSEMBLY_HELP_PHASE) == (group == 'position')}
 
 
 def app_partition(expected: set[Identity], sdk: int) -> dict[str, set[Identity]]:
@@ -109,7 +111,10 @@ def app_partition(expected: set[Identity], sdk: int) -> dict[str, set[Identity]]
     if sdk == 35:
         position.update(expected & {CZECH_ASSEMBLY_PLACEMENT})
         position_shards['position-ainu-manchu'].add(CZECH_ASSEMBLY_PLACEMENT)
-    ordinary = expected - gallery - viewport - dialog - page_chooser - vertical - seed - verify - position
+    help_cases = expected & {ASSEMBLY_HELP}
+    if help_cases != ({ASSEMBLY_HELP} if sdk == 35 else set()):
+        raise ValueError('The exact Assembly Help case is required only on API35')
+    ordinary = expected - gallery - viewport - dialog - page_chooser - vertical - seed - verify - position - help_cases
     if position != (set.union(*position_shards.values()) if sdk >= 30 else set()):
         raise ValueError('Position shards require the exact SDK-specific source identities and lower-SDK suppression')
     shards = list(VERTICAL_SHARDS.values())
@@ -134,7 +139,7 @@ def app_partition(expected: set[Identity], sdk: int) -> dict[str, set[Identity]]
     if sdk >= 30:
         parts.update({'ordinary': ordinary, 'gallery-draft': gallery, **VERTICAL_SHARDS, **position_shards})
     if sdk == 35:
-        parts.update({'gallery-viewport': viewport, 'dialog': dialog, 'page-chooser': page_chooser, 'seed': seed, 'verify': verify})
+        parts.update({'gallery-viewport': viewport, 'dialog': dialog, 'page-chooser': page_chooser, ASSEMBLY_HELP_PHASE: help_cases, 'seed': seed, 'verify': verify})
     return parts
 
 
@@ -212,6 +217,7 @@ def report_paths(root: Path, sdk: int, group: str = 'all') -> dict[str, Path]:
         paths['gallery-viewport'] = root/'app-gallery-viewport/androidTest-results/summary.json'
         paths['dialog'] = root/'app-dialog/androidTest-results/summary.json'
         paths['page-chooser'] = root/'app-page-chooser/androidTest-results/summary.json'
+        paths[ASSEMBLY_HELP_PHASE] = root/'app-position/assembly-help/androidTest-results/summary.json'
         paths.update({phase: root/f'app/accepted-credit-restart/{phase}/summary.json'
                       for phase in ('seed', 'verify')})
     return selected_phases(paths, group)

@@ -48,6 +48,12 @@ class AssemblyActivity : Activity() {
     private var importSelection: ImportSelection? = null
     private var cancelImportBatch: (()->Unit)? = null
     private val failedPreviews = mutableSetOf<String>()
+    // Assembly can open before the process-wide UI resource pointer has
+    // caught up with the editor's locale change. Resolve visible controls
+    // and dialogs against this activity's already-localized resources.
+    private fun ui(@androidx.annotation.StringRes id: Int, vararg values: Any?): String =
+        uiText(resources, id, values = values)
+
     private fun dp(n: Int) = (n*resources.displayMetrics.density+.5f).toInt()
     private fun text(value: String, size: Float = 13f) = TextView(this).apply { text = value; textSize = size; setTextColor(EditorColours.onSurface); gravity = Gravity.CENTER_VERTICAL }
     private fun button(value: String, name: String, action: () -> Unit) = Button(this).apply {

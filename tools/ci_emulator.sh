@@ -473,7 +473,8 @@ main() {
         --exclude-test "paint.anpaint.android.EditorDeviceTest#insertedCreditsRemainOriginalAndCopyableAfterChoosingVerticalEnglish" \
         --exclude-test "paint.anpaint.android.EditorDeviceTest#hakkaTaggedDibWarningKeepsTheEditingCanvasAndAllowsOpeningSrgbPng" \
         --exclude-test "paint.anpaint.android.EditorDeviceTest#jpegQualityChangesOutputAndEveryAdditionalFormatReachesTheCorrectFilePicker" \
-        --exclude-test "paint.anpaint.android.EditorDeviceTest#czechAssemblyKeepsTraySortSeparateFromCanvasAndExportOrder")
+        --exclude-test "paint.anpaint.android.EditorDeviceTest#czechAssemblyKeepsTraySortSeparateFromCanvasAndExportOrder" \
+        --exclude-test "paint.anpaint.android.EditorDeviceTest#sixCorrectedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker")
     fi
     phase='Editor instrumentation'
     progress "$phase"

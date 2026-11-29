@@ -172,12 +172,18 @@ Focused checks do not turn an incomplete aggregate into a pass.
   API35 dialog phase: 300 seconds (includes format/quality picker coverage); each vertical shard: 180 seconds; seed and
   verify: 60 seconds each. Core app ceilings total 660 seconds on API30 and 1,215 seconds on API35.
   Including native gives 840 / 1,395 seconds before setup/collection.
-- Separate position job: two 180-second invocations, a 16-minute execution step,
-  6-minute image step and 26-minute job cap. Its controlled path is 270 seconds
-  startup + 360 instrumentation + 180 preparation + 10 capture tails + 20 failure
-  recovery + 36 cleanup = 876 seconds; a 60-second processing allowance rounds
-  up to 16 minutes. These are cancellation budgets, not proven runtime bounds.
-  Across both jobs, app ceilings total 1,020 / 1,575 seconds on API30 / API35.
+- Separate position job: two 180-second invocations on API30, plus an independent
+  180-second Assembly Help invocation on API35. Its controlled API35 path is
+  270 seconds startup + 540 instrumentation + 270 preparation + 15 capture tails
+  + 30 failure recovery + 36 cleanup = 1,161 seconds. A 60-second allowance rounds
+  up to the shared 21-minute execution step; the image step is 6 minutes and
+  the job cap is 31 minutes. API30 still runs only the two original shards.
+  These are cancellation budgets, not proven runtime bounds. Across both jobs,
+  app ceilings total 1,020 / 1,755 seconds on API30 / API35. The Help case selects
+  each of de, fr, it, pt-PT, pt-BR and id from the real picker and opens File >
+  Assembly > Help; it verifies the full native text against the active locale’s
+  canonical resource, final-line reachability and dismissal. Wording review
+  remains separate from installed consumer verification.
 - The current 49-minute step includes separately bounded setup, processing and
   cleanup allowances. The ordinary phase budget accommodates the unchanged
   installed workload: run 45481036963 completed all 25 methods in 153.518 seconds;
@@ -475,8 +481,8 @@ main/test APK and corresponding-source hashes, and the exact disjoint source-bou
 app report union. Exact-identity groups from earlier attempts of the same run may
 be reused; both positive attempt numbers are recorded and cannot be in the future.
 Missing/failed/duplicate methods, wrong selectors/deadlines,
-stale artifacts and SDK mismatches fail closed. All 49 declared methods remain
-required according to their existing SDK rules (the eligible subset on API30; all 49 on API35).
+stale artifacts and SDK mismatches fail closed. Every source-declared method is
+required according to its SDK eligibility and the explicit suite partition.
 Count/selector contracts and synthetic receipts do not prove Android execution
 or runtime. These
 checks cover native layout boxes and input, not pixel-level glyph clipping,
