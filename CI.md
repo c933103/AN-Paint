@@ -181,8 +181,9 @@ Focused checks do not turn an incomplete aggregate into a pass.
   These are cancellation budgets, not proven runtime bounds. Across both jobs,
   app ceilings total 1,020 / 1,755 seconds on API30 / API35. The Help case selects
   each of de, fr, it, pt-PT, pt-BR and id from the real picker and opens File >
-  Assembly > Help; it verifies the full native text, the reviewed clause for
-  that locale, final-line reachability and dismissal.
+  Assembly > Help; it verifies the full native text against the active locale’s
+  canonical resource, final-line reachability and dismissal. Wording review
+  remains separate from installed consumer verification.
 - The current 49-minute step includes separately bounded setup, processing and
   cleanup allowances. The ordinary phase budget accommodates the unchanged
   installed workload: run 45481036963 completed all 25 methods in 153.518 seconds;

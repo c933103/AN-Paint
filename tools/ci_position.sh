@@ -36,7 +36,7 @@ run_position_regression() {
       --component paint.anpaint.android.test/androidx.test.runner.AndroidJUnitRunner \
       --source-tests app/src/androidTest --output "$report/app-position/assembly-help/androidTest-results" \
       --suite app-assembly-help --timeout-seconds 180 \
-      --include-test "paint.anpaint.android.EditorDeviceTest#sixCorrectedLocalesOpenTheirApprovedAssemblyHelpThroughTheNativePicker" || failed=1
+      --include-test "paint.anpaint.android.EditorDeviceTest#sixCorrectedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker" || failed=1
   fi
   python3 tools/app_instrumentation_matrix.py --source-tests app/src/androidTest \
     --sdk "$TEST_API" --root "$report" --group position || failed=1
