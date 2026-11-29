@@ -438,7 +438,7 @@ main() {
   progress "$phase"
   timeout --kill-after=5s 60s "$adb" install -r -t "build/prebuilt/app/build/outputs/apk/$variant/app-$variant.apk"
   # Separate job, same bounded startup/cleanup and exact prebuilt APKs. It does
-  # not add invocations to the already-budgeted 43-minute core execution step.
+  # not add invocations to the already-budgeted 49-minute core execution step.
   if [[ "$app_group" == position ]]; then
     source tools/ci_position.sh
     run_position_regression
@@ -460,6 +460,9 @@ main() {
   rm -rf "$report/app" "$report/app-gallery-draft" "$report/app-gallery-viewport" \
     "$report/app-dialog" "$report/app-page-chooser" "$report/app-vertical"
   editor_failed=0
+  local ordinary_timeout=210
+  # The API 35 ordinary suite has additional installed UI cases.
+  if (( TEST_API == 35 )); then ordinary_timeout=240; fi
   if (( TEST_API >= 26 )); then
     # API35 moves existing gallery-credit and export-picker methods into their
     # bounded gallery, dialog and position invocations; API30 keeps its own inventory.
@@ -478,7 +481,7 @@ main() {
       --apk "build/prebuilt/app/build/outputs/apk/androidTest/$variant/app-$variant-androidTest.apk" \
       --component paint.anpaint.android.test/androidx.test.runner.AndroidJUnitRunner \
       --source-tests app/src/androidTest --output "$report/app/androidTest-results" \
-      --suite app --timeout-seconds 210 "${ordinary_extra[@]}" \
+      --suite app --timeout-seconds "$ordinary_timeout" "${ordinary_extra[@]}" \
       --exclude-class paint.anpaint.android.AcceptedCreditRestartSeedTest \
       --exclude-class paint.anpaint.android.AcceptedCreditRestartVerifyTest \
       --exclude-class paint.anpaint.android.VerticalLocaleDeviceTest \

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/android.yml').read_text()
 SHELL = (ROOT / 'tools/ci_emulator.sh').read_text()
 RUNNER = (ROOT / 'tools/run_android_instrumentation.py').read_text()
-PHASES = {'Paintroid': 180, 'app': 210, 'app-gallery-draft': 90, 'app-gallery-viewport': 45, 'app-dialog': 300, 'app-page-chooser': 60,
+PHASES = {'Paintroid': 180, 'app': 240, 'app-gallery-draft': 90, 'app-gallery-viewport': 45, 'app-dialog': 300, 'app-page-chooser': 60,
           'app-vertical-english-manchu': 180, 'app-vertical-literary-chinese-emoji': 180,
           'app-credit-restart-seed': 60, 'app-credit-restart-verify': 60}
 
@@ -64,13 +64,20 @@ def controlled_model(shell, runner):
     """Read configured constants; ordinary local I/O is explicitly outside this sum."""
     joined = shell.replace('\\\n', ' ')
     invocations = re.findall(r'^\s*(?:if ! )?python3 tools/run_android_instrumentation.py ([^\n]+)', joined, re.M)
+    ordinary_api30, ordinary_api35 = map(int, one(
+        r'local ordinary_timeout=(\d+)\n\s*#[^\n]+\n\s*if \(\( TEST_API == 35 \)\); then ordinary_timeout=(\d+); fi', shell))
+    if ordinary_api30 != 210 or ordinary_api35 != 240:
+        raise ValueError('Ordinary phase deadline no longer matches the SDK policy')
     phases = {}
     for line in invocations:
         args = shlex.split(line)
         suite = args[args.index('--suite') + 1]
         if suite in phases:
             raise ValueError(f'Duplicate invocation: {suite}')
-        phases[suite] = int(args[args.index('--timeout-seconds') + 1])
+        seconds = args[args.index('--timeout-seconds') + 1]
+        if suite == 'app' and seconds != '$ordinary_timeout':
+            raise ValueError('Ordinary phase must use its SDK-specific deadline')
+        phases[suite] = ordinary_api35 if suite == 'app' else int(seconds)
     if phases != PHASES:
         raise ValueError(f'Inner phase deadlines or invocation inventory changed: {phases}')
 
@@ -132,7 +139,7 @@ def controlled_model(shell, runner):
         'api35_ordinary_gallery_dialog_or_page_failure': success - seed - verify - boundary + 8 * extra_failure,
         'api35_seed_failure': success - verify - (boundary - before_seed) + 4 * extra_failure,
         'api35_last_boundary_failure': success - verify + boundary_grace + 3 * extra_failure,
-        'api30_five_with_five_recoveries': success - seed - verify - boundary - sum(prep + phases[phase] + tail for phase in ('app-dialog', 'app-page-chooser', 'app-gallery-viewport')) + 5 * extra_failure - dialog_collection,
+        'api30_five_with_five_recoveries': success - seed - verify - boundary - sum(prep + phases[phase] + tail for phase in ('app-dialog', 'app-page-chooser', 'app-gallery-viewport')) + 5 * extra_failure - dialog_collection - (ordinary_api35 - ordinary_api30),
     }
     return dict(startup=startup, instrumentation=sum(phases.values()), preparation=prep * len(phases),
                 seed_pid=preparation['live'], boundary=boundary, reset=reset, tails=tail * len(phases),
@@ -158,18 +165,18 @@ class TimeoutBudgetTest(unittest.TestCase):
     def test_actual_source_arithmetic_and_outer_hard_caps(self):
         model, limits, required = validate_budget(WORKFLOW)
         self.assertEqual({k: v for k, v in model.items() if k != 'paths'},
-                         dict(startup=270, instrumentation=1365, preparation=900, seed_pid=10,
+                         dict(startup=270, instrumentation=1395, preparation=900, seed_pid=10,
                               boundary=90, reset=10, tails=50, cleanup=72, recovery=40,
                               preparation_per_phase=90, tail_per_phase=5, recovery_per_phase=10))
-        self.assertEqual(limits, (48, 6, 58))
-        self.assertEqual(required, 48)
+        self.assertEqual(limits, (49, 6, 59))
+        self.assertEqual(required, 49)
 
     def test_failure_gates_and_exclusive_tail_paths_are_not_double_counted(self):
         model = controlled_model(SHELL, RUNNER)
         self.assertEqual(model['paths'], {
-            'api35_success': 2767, 'api35_all_ten_with_four_recoveries': 2807,
-            'api35_ordinary_gallery_dialog_or_page_failure': 2437, 'api35_seed_failure': 2602,
-            'api35_last_boundary_failure': 2643, 'api30_five_with_five_recoveries': 1699})
+            'api35_success': 2797, 'api35_all_ten_with_four_recoveries': 2837,
+            'api35_ordinary_gallery_dialog_or_page_failure': 2467, 'api35_seed_failure': 2632,
+            'api35_last_boundary_failure': 2673, 'api30_five_with_five_recoveries': 1699})
         main = body(SHELL, 'main')
         self.assertIn('if (( editor_failed )); then', main)
         self.assertIn('run_credit_restart_regression || failed=1', main)
@@ -179,17 +186,18 @@ class TimeoutBudgetTest(unittest.TestCase):
         self.assertIn('process.wait(timeout=remaining)', RUNNER)
 
     def test_old_and_near_miss_execution_and_job_caps_fail_closed(self):
-        for step in (15, 16, 35, 36, 41, 42, 43, 44, 45, 46, 47):
+        for step in (15, 16, 35, 36, 41, 42, 43, 44, 45, 46, 47, 48):
             with self.subTest(step=step), self.assertRaises(ValueError):
-                validate_budget(WORKFLOW.replace('timeout-minutes: 48', f'timeout-minutes: {step}'))
-        for outer in (25, 36, 46, 51, 52, 53, 54, 55, 56, 57):
+                validate_budget(WORKFLOW.replace('timeout-minutes: 49', f'timeout-minutes: {step}'))
+        for outer in (25, 36, 46, 51, 52, 53, 54, 55, 56, 57, 58):
             with self.subTest(job=outer), self.assertRaises(ValueError):
-                validate_budget(WORKFLOW.replace('timeout-minutes: 58', f'timeout-minutes: {outer}'))
+                validate_budget(WORKFLOW.replace('timeout-minutes: 59', f'timeout-minutes: {outer}'))
 
     def test_phase_deadline_or_invocation_changes_cannot_bypass_model(self):
         for changed in (SHELL.replace('--timeout-seconds 90', '--timeout-seconds 91'),
-                        SHELL.replace('--suite app --timeout-seconds 210', '--suite changed --timeout-seconds 210'),
-                        SHELL.replace('--suite app --timeout-seconds 210', '--suite app --timeout-seconds 180')):
+                        SHELL.replace('--suite app --timeout-seconds', '--suite changed --timeout-seconds'),
+                        SHELL.replace('--suite app --timeout-seconds "$ordinary_timeout"', '--suite app --timeout-seconds 180'),
+                        SHELL.replace('then ordinary_timeout=240', 'then ordinary_timeout=210')):
             with self.assertRaises(ValueError):
                 validate_budget(WORKFLOW, changed)
 
@@ -207,10 +215,10 @@ class TimeoutBudgetTest(unittest.TestCase):
     def test_canonical_documentation_matches_the_current_phase_and_outer_caps(self):
         docs = (ROOT / 'CI.md').read_text()
         canonical = docs.split('## Deadlines and evidence', 1)[1].split('## How to conclude work', 1)[0]
-        for text in ('58 minutes, including a 48-minute execution step',
+        for text in ('59 minutes, including a 49-minute execution step',
                      'API35 dialog phase: 300 seconds',
-                     '660 seconds on API30 and 1,185 seconds on API35',
-                     '840 / 1,365', 'current 48-minute step'):
+                     '660 seconds on API30 and 1,215 seconds on API35',
+                     '840 / 1,395', 'current 49-minute step'):
             self.assertIn(text, canonical)
         for stale in ('46 minutes', '36-minute', '750 seconds', '810 / 930'):
             self.assertNotIn(stale, canonical)

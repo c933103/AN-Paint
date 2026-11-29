@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-from app_instrumentation_matrix import (GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS, CZECH_ASSEMBLY_PLACEMENT, GALLERY_DRAFT, GALLERY_METHODS, GALLERY_VIEWPORT, GALLERY_VIEWPORT_METHOD, DIALOG, DIALOG_METHODS, COLOUR, COLOUR_METHODS, PAGE_COUNT, PAGE_COUNT_METHODS, PHASE_TIMEOUTS, POSITION, POSITION_SHARDS,
+from app_instrumentation_matrix import (phase_timeout, GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS, CZECH_ASSEMBLY_PLACEMENT, GALLERY_DRAFT, GALLERY_METHODS, GALLERY_VIEWPORT, GALLERY_VIEWPORT_METHOD, DIALOG, DIALOG_METHODS, COLOUR, COLOUR_METHODS, PAGE_COUNT, PAGE_COUNT_METHODS, POSITION, POSITION_SHARDS,
     app_partition, report_paths, verify_app_reports, verify_reports, coverage_paths, SELECTED_PHASES)
 from vertical_locale_matrix import VERTICAL_SHARDS
 from run_android_instrumentation import (RESTART_SEED, RESTART_VERIFY, declared_tests,
@@ -30,7 +30,7 @@ def receipts(source, sdk):
             sdk_suppressed_tests=[list(item) for item in sorted(suppressed)],
             included_tests=sorted(f'{owner}#{name}' for owner, name in wanted) if phase in SELECTED_PHASES else [],
             excluded_tests=sorted('#'.join(item) for item in API35_ORDINARY_EXCLUSIONS) if sdk == 35 and phase == 'ordinary' else [],
-            timeout_seconds=PHASE_TIMEOUTS[phase], timed_out=False, returncode=0, errors=[], missing=[], unexpected=[],
+            timeout_seconds=phase_timeout(phase, sdk), timed_out=False, returncode=0, errors=[], missing=[], unexpected=[],
             leave_target_running=(phase=='seed'), expected_tests=len(wanted), completed_tests=len(wanted),
             cases=[dict(classname=owner, name=name, status='passed') for owner, name in sorted(wanted)])
     return expected, reports, digest, suppressed
@@ -93,7 +93,7 @@ class AppPartitionTest(unittest.TestCase):
                 self.assertIn(CZECH_ASSEMBLY_PLACEMENT,suppressed)
             self.assertEqual(expected_position,
                              set.union(*(app_partition(expected,sdk)[phase] for phase in POSITION_SHARDS)))
-            self.assertEqual(result['ordinary_and_gallery_total_timeout_seconds'],345 if sdk==35 else 300)
+            self.assertEqual(result['ordinary_and_gallery_total_timeout_seconds'],375 if sdk==35 else 300)
             valencian=('paint.anpaint.android.EditorDeviceTest',
                 'valencianUsesItsWholeCatalogueAcrossRealPickerSwitchesAndRotation')
             if sdk==35:
@@ -125,7 +125,7 @@ class AppPartitionTest(unittest.TestCase):
             else:
                 self.assertNotIn(reported,expected)
                 self.assertIn(reported,suppressed)
-            self.assertEqual(result['all_app_total_timeout_seconds'],1020 if sdk==30 else 1545)
+            self.assertEqual(result['all_app_total_timeout_seconds'],1020 if sdk==30 else 1575)
             if sdk == 35:
                 self.assertIn('API35 en-US/hu 2x 640x320 mdpi', result['colour_scope'])
                 self.assertIn('preview-rail reachability and Cancel only', result['colour_scope'])
@@ -168,7 +168,9 @@ class AppPartitionTest(unittest.TestCase):
             for phase in original:
                 bad={'success':[False,None], 'device_sdk':[None,str(sdk),True,30 if sdk==35 else 35],
                      'source_tests_sha256':[None,'0'*64], 'included_tests':[None,['foreign#method']],
-                     'timeout_seconds':[None,PHASE_TIMEOUTS[phase]+1], 'timed_out':[None,True],
+                     'timeout_seconds':[None, phase_timeout(phase, sdk) + 1] +
+                         ([210 if sdk == 35 else 240] if phase == 'ordinary' else []),
+                     'timed_out':[None,True],
                      'returncode':[None,1], 'errors':[None,['failed']], 'missing':[None,['missing']],
                      'unexpected':[None,['extra']], 'leave_target_running':[None,phase!='seed'],
                      'expected_tests':[0], 'completed_tests':[0], 'sdk_suppressed_tests':[None,[['foreign','method']]]}
@@ -239,9 +241,9 @@ class AppPartitionTest(unittest.TestCase):
         self.assertLess(main.index('run_gallery_draft_regression'),main.index('run_credit_restart_regression'))
         self.assertLess(main.index('run_credit_restart_regression'),main.index('tools/app_instrumentation_matrix.py'))
         workflow=(ROOT/'.github/workflows/android.yml').read_text()
-        # Identifier retained; inner phase deadlines remain unchanged under the corrected outer cap.
-        self.assertIn('timeout-minutes: 58',workflow)
-        self.assertIn('timeout-minutes: 48',workflow)
+        # Identifier retained; API 35 ordinary deadline is budgeted by the corrected outer cap.
+        self.assertIn('timeout-minutes: 59',workflow)
+        self.assertIn('timeout-minutes: 49',workflow)
 
 
 class ComposedDriverTest(unittest.TestCase):
@@ -289,7 +291,7 @@ run_credit_restart_regression() { echo restart; [[ "$TEST_FAULT" != restart ]]; 
                     ordinary=[line for line in lines if ' --suite app ' in line]
                     self.assertEqual(len(ordinary),int(sdk>=30))
                     if ordinary:
-                        self.assertIn('--timeout-seconds 210',ordinary[0])
+                        self.assertIn('--timeout-seconds ' + ('240' if sdk == 35 else '210'), ordinary[0])
                         for item in API35_ORDINARY_EXCLUSIONS:
                             self.assertEqual('--exclude-test '+'#'.join(item) in ordinary[0],sdk==35)
                         self.assertEqual('--exclude-class '+PAGE_COUNT in ordinary[0],sdk==35)
