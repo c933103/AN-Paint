@@ -74,6 +74,10 @@ PHASE_TIMEOUTS = {'ordinary': 210, 'gallery-draft': 90, 'gallery-viewport': 45, 
 SELECTED_PHASES = {'gallery-draft', 'gallery-viewport', 'dialog', 'page-chooser', *VERTICAL_SHARDS, *POSITION_SHARDS}
 
 
+def phase_timeout(phase: str, sdk: int) -> int:
+    return 240 if phase == 'ordinary' and sdk == 35 else PHASE_TIMEOUTS[phase]
+
+
 def selected_phases(parts: dict, group: str) -> dict:
     if group not in ('all', 'core', 'position'):
         raise ValueError('Unknown app report group')
@@ -154,7 +158,7 @@ def verify_app_reports(expected: set[Identity], sdk: int, reports: dict[str, dic
                 or report.get('sdk_suppressed_tests') != [list(item) for item in sorted(suppressed)]
                 or report.get('included_tests') != requested
                 or report.get('excluded_tests', []) != omitted
-                or report.get('timeout_seconds') != PHASE_TIMEOUTS[phase]
+                or report.get('timeout_seconds') != phase_timeout(phase, sdk)
                 or report.get('timed_out') is not False or report.get('returncode') != 0
                 or report.get('errors') != [] or report.get('missing') != [] or report.get('unexpected') != []
                 or report.get('leave_target_running') is not (phase == 'seed')
@@ -173,20 +177,20 @@ def verify_app_reports(expected: set[Identity], sdk: int, reports: dict[str, dic
     return dict(success=True if parts else None,
                 execution_status='passed' if parts else 'not-run-no-sdk-eligible-selected-tests',
                 inventory_validated=True, device_sdk=sdk, source_tests_sha256=source_digest,
-                timeout_seconds_by_phase={phase: PHASE_TIMEOUTS[phase] for phase in parts},
+                timeout_seconds_by_phase={phase: phase_timeout(phase, sdk) for phase in parts},
                 dialog_timeout_seconds=300 if sdk == 35 else 0,
                 colour_scope=('source-bound-positive-normal-font; API35 en-US/hu 2x 640x320 mdpi '
                               'preview-rail reachability and Cancel only; separate native IME/Back/footer lifecycle; '
                               'simultaneous IME/field/footer fit, whole-dialog and universal 2x not accepted'
                               if sdk == 35 else 'installed colour not selected on this SDK; model coverage is separate'),
-                ordinary_and_gallery_total_timeout_seconds=sum(PHASE_TIMEOUTS[phase] for phase in parts
+                ordinary_and_gallery_total_timeout_seconds=sum(phase_timeout(phase, sdk) for phase in parts
                                                                if phase in ('ordinary', 'gallery-draft', 'gallery-viewport')),
                 vertical_timeout_seconds_per_shard=180 if sdk >= 30 else None,
-                vertical_total_timeout_seconds=sum(PHASE_TIMEOUTS[phase] for phase in parts if phase in VERTICAL_SHARDS),
+                vertical_total_timeout_seconds=sum(phase_timeout(phase, sdk) for phase in parts if phase in VERTICAL_SHARDS),
                 receipt_scope=("complete-composed-app-union" if group == 'all' else f"partial-{group}-app-union")
                               if parts else "sdk-ineligible-app-omission",
                 deferred_tests=sorted(deferred),
-                all_app_total_timeout_seconds=sum(PHASE_TIMEOUTS[phase] for phase in parts),
+                all_app_total_timeout_seconds=sum(phase_timeout(phase, sdk) for phase in parts),
                 declared_tests=len(expected | suppressed), sdk_eligible_tests=len(expected),
                 sdk_suppressed_tests=sorted(suppressed),
                 selected_tests=len(expected-excluded-deferred), explicitly_excluded_tests=sorted(excluded),

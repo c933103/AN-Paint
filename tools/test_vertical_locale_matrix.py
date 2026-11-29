@@ -17,7 +17,7 @@ from test_vertical_control_reachability import fixture as reachability_fixture
 from vertical_locale_matrix import (VERTICAL, VERTICAL_METHODS, VERTICAL_SHARDS, EXPECTED_SCREENSHOTS,
                                    app_partition, verify_app_reports, verify_screenshots, report_paths, read_app_reports)
 
-from app_instrumentation_matrix import GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, GALLERY_DRAFT, GALLERY_METHODS, GALLERY_VIEWPORT, GALLERY_VIEWPORT_METHOD, DIALOG, DIALOG_METHODS, COLOUR, COLOUR_METHODS, PAGE_COUNT, PAGE_COUNT_METHODS, PHASE_TIMEOUTS, SELECTED_PHASES, POSITION_SHARDS, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS
+from app_instrumentation_matrix import GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, GALLERY_DRAFT, GALLERY_METHODS, GALLERY_VIEWPORT, GALLERY_VIEWPORT_METHOD, DIALOG, DIALOG_METHODS, COLOUR, COLOUR_METHODS, PAGE_COUNT, PAGE_COUNT_METHODS, phase_timeout, SELECTED_PHASES, POSITION_SHARDS, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 EDITOR = 'paint.anpaint.android.EditorDeviceTest'
@@ -43,7 +43,7 @@ def report_for(phase, part, sdk=35, digest=SOURCE_DIGEST, suppressed=()):
                 source_tests_sha256=digest, timed_out=False, returncode=0,
                 errors=[], missing=[], unexpected=[],
                 sdk_suppressed_tests=[list(item) for item in sorted(suppressed)],
-                timeout_seconds=PHASE_TIMEOUTS[phase],
+                timeout_seconds=phase_timeout(phase, sdk),
                 included_tests=sorted(f'{owner}#{name}' for owner, name in part) if phase in SELECTED_PHASES else [],
                 excluded_tests=sorted('#'.join(item) for item in API35_ORDINARY_EXCLUSIONS) if sdk == 35 and phase == 'ordinary' else [],
                 expected_tests=len(part), completed_tests=len(part),

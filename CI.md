@@ -158,7 +158,7 @@ Focused checks do not turn an incomplete aggregate into a pass.
 
 - Regression job: 84 minutes; Python contracts: 31 minutes (30-minute owned-process execution deadline); JVM regression: 25 minutes (24-minute owned-process execution deadline);
   build job: 45 minutes;
-  universal assembly: 30 minutes; emulator jobs: 58 minutes, including a 48-minute execution step.
+  universal assembly: 30 minutes; emulator jobs: 59 minutes, including a 49-minute execution step.
 - SDK install: 5 minutes; device discovery: 60 seconds; boot/service readiness:
   shared 120 seconds, each transient probe at most 10 seconds within that budget.
   Main and each test APK installation: 60 seconds; runner discovery: 15 seconds.
@@ -166,24 +166,29 @@ Focused checks do not turn an incomplete aggregate into a pass.
   retains it in ordinary. This keeps the PDF/TIFF selection test from inheriting
   the time remaining after preceding UI tests. Composition still requires every
   eligible method exactly once.
-- Native phase: 180 seconds; ordinary app phase: 210 seconds; gallery-draft: 90 seconds
+- Native phase: 180 seconds; ordinary app phase: 210 seconds on API30 and 240 seconds on API35; gallery-draft: 90 seconds
   (API35 includes the vertical-English credit test); API35 Gallery viewport/rotation: 45 seconds,
   in a separate exact-report phase;
   API35 dialog phase: 300 seconds (includes format/quality picker coverage); each vertical shard: 180 seconds; seed and
-  verify: 60 seconds each. Core app ceilings total 660 seconds on API30 and 1,185 seconds on API35.
-  Including native gives 840 / 1,365 seconds before setup/collection.
+  verify: 60 seconds each. Core app ceilings total 660 seconds on API30 and 1,215 seconds on API35.
+  Including native gives 840 / 1,395 seconds before setup/collection.
 - Separate position job: two 180-second invocations, a 16-minute execution step,
   6-minute image step and 26-minute job cap. Its controlled path is 270 seconds
   startup + 360 instrumentation + 180 preparation + 10 capture tails + 20 failure
   recovery + 36 cleanup = 876 seconds; a 60-second processing allowance rounds
   up to 16 minutes. These are cancellation budgets, not proven runtime bounds.
-  Across both jobs, app ceilings total 1,020 / 1,545 seconds on API30 / API35.
-- The current 48-minute step includes separately bounded setup, processing and
+  Across both jobs, app ceilings total 1,020 / 1,575 seconds on API30 / API35.
+- The current 49-minute step includes separately bounded setup, processing and
   cleanup allowances. The ordinary phase budget accommodates the unchanged
   installed workload: run 45481036963 completed all 25 methods in 153.518 seconds;
   post-merge run 45484955752 reached the former 180-second deadline in its last
   method. A timeout still fails the phase and cannot satisfy the composed gate.
-  Per-method assertions and all other phase and job caps are unchanged.
+  More recent API35 runs 46213686327, 46219695122 and 46221584559 completed
+  all 31 methods in about 197–200 seconds. Post-merge run 46219661472
+  reached the former 210-second limit during the last method. API35 gets
+  30 additional seconds without changing selection, assertions or failure
+  propagation. The modeled 2,837-second path plus the 60-second processing
+  allowance fits the 49-minute step. Other instrumentation caps are unchanged.
 
 The expanded regression suite exceeded its former 4-minute Python and 12-minute
 JVM caps in [run 39427728235](https://github.com/c933103/AN-Paint/actions/runs/39427728235):
