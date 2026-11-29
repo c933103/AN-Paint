@@ -2908,4 +2908,85 @@ class EditorDeviceTest {
     }
 
 
+    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
+    fun bretonPickerShowsAndActivatesBothVisibleFitCommands() {
+        chooseAppLanguage("br")
+        awaitState("Breton editor ready") {
+            it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
+                it.resources.configuration.locales[0].toLanguageTag()=="br"
+        }
+        fun caption(tag: String) = context.createConfigurationContext(
+            android.content.res.Configuration().apply {setLocales(LocaleList.forLanguageTags(tag))}
+        ).getString(R.string.ui_fit)
+        val expected=caption("br")
+        assertNotEquals("Breton Fit resource must not fall back to English",caption("en-US"),expected)
+        val pixels=IntArray(120*80) {if(it%120 in 20..58 && it/120 in 30..42) Color.BLUE else Color.WHITE}
+        onMain {
+            assertEquals("Breton picker selection reached Android","br",
+                it.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags())
+            it.document.newImage(120,80)
+            it.document.bitmap.setPixels(pixels,0,120,0,0,120,80)
+            it.document.markSaved()
+        }
+        fun verify(tag: String) {
+            onMain {
+                val button=requireNotNull(it.window.decorView.findViewWithTag<TextView>(tag))
+                button.requestRectangleOnScreen(Rect(0,0,button.width,button.height),true)
+            }
+            instrumentation.waitForIdleSync()
+            val centre=IntArray(2)
+            onMain {
+                val button=requireNotNull(it.window.decorView.findViewWithTag<TextView>(tag))
+                val visible=Rect()
+                assertTrue("Entire $tag control is visible",button.isShown &&
+                    button.getLocalVisibleRect(visible) &&
+                    visible.contains(Rect(0,0,button.width,button.height)))
+                assertEquals("Installed caption for $tag",expected,button.text.toString())
+                val layout=requireNotNull(button.layout)
+                val last=layout.lineCount-1
+                assertTrue("No clipped or ellipsized Breton caption on $tag",
+                    last>=0 && layout.getLineEnd(last)==layout.text.length &&
+                    (0..last).all {line -> layout.getEllipsisCount(line)==0 &&
+                        layout.getLineLeft(line)>=-.5f && layout.getLineRight(line)<=layout.width+.5f} &&
+                    layout.getLineBottom(last)-layout.getLineTop(0)<=
+                        button.height-button.compoundPaddingTop-button.compoundPaddingBottom)
+                button.getLocationOnScreen(centre)
+                centre[0]+=button.width/2
+                centre[1]+=button.height/2
+            }
+            assertTrue("Native tap establishes fit for $tag",device.click(centre[0],centre[1]))
+            instrumentation.waitForIdleSync()
+            var fitted=0f
+            onMain {
+                fitted=it.paintCanvas.zoom
+                it.paintCanvas.zoomAt(fitted*0.5f)
+                assertTrue("Distinct input zoom for $tag",it.paintCanvas.zoom<fitted-.01f)
+            }
+            assertTrue("Native tap applies fit for $tag",device.click(centre[0],centre[1]))
+            awaitState("Native $tag restores viewport") {kotlin.math.abs(it.paintCanvas.zoom-fitted)<.001f}
+            onMain {
+                val bitmap=it.document.bitmap
+                val canvas=it.paintCanvas
+                val topLeft=canvas.toScreen(0f,0f)
+                val bottomRight=canvas.toScreen(bitmap.width.toFloat(),bitmap.height.toFloat())
+                assertTrue("Entire image fits the viewport for $tag",topLeft.x>=-.01f && topLeft.y>=-.01f &&
+                    bottomRight.x<=canvas.width+.01f && bottomRight.y<=canvas.height+.01f)
+                assertEquals(120,bitmap.width); assertEquals(80,bitmap.height)
+                val actual=IntArray(pixels.size)
+                bitmap.getPixels(actual,0,120,0,0,120,80)
+                assertArrayEquals("Fit preserves the drawing for $tag",pixels,actual)
+                assertFalse("Fit does not dirty the drawing for $tag",it.document.dirty)
+                android.util.Log.i("InstalledBretonFit","control=$tag caption=$expected complete=true viewportRestored=true")
+            }
+        }
+        click("tool_ZOOM")
+        verify("zoom_fit")
+        click("navigate_draw")
+        click("menu_Edit")
+        click("command_Edit_1")
+        verify("trim_fit")
+        click("trim_cancel")
+    }
+
+
 }
