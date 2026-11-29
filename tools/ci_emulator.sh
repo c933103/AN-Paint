@@ -474,7 +474,8 @@ main() {
         --exclude-test "paint.anpaint.android.EditorDeviceTest#hakkaTaggedDibWarningKeepsTheEditingCanvasAndAllowsOpeningSrgbPng" \
         --exclude-test "paint.anpaint.android.EditorDeviceTest#jpegQualityChangesOutputAndEveryAdditionalFormatReachesTheCorrectFilePicker" \
         --exclude-test "paint.anpaint.android.EditorDeviceTest#czechAssemblyKeepsTraySortSeparateFromCanvasAndExportOrder" \
-        --exclude-test "paint.anpaint.android.EditorDeviceTest#correctedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker")
+        --exclude-test "paint.anpaint.android.EditorDeviceTest#correctedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker" \
+        --exclude-test "paint.anpaint.android.EditorDeviceTest#bretonPickerShowsAndActivatesBothVisibleFitCommands")
     fi
     phase='Editor instrumentation'
     progress "$phase"

@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from app_instrumentation_matrix import (ASSEMBLY_HELP, ASSEMBLY_HELP_PHASE, POSITION_SHARDS, coverage_paths, report_paths,
+from app_instrumentation_matrix import (ASSEMBLY_HELP, BRETON_FIT, ASSEMBLY_HELP_PHASE, POSITION_SHARDS, coverage_paths, report_paths,
                                          verify_reports)
 from compose_device_reports import compose, record, sha256, verify_reuse_artifacts, verify_source_bundle
 from test_app_instrumentation_matrix import SOURCE, receipts
@@ -115,7 +115,7 @@ class PositionCompositionTest(unittest.TestCase):
                 for group in ('core','position'):
                     result=verify_reports(SOURCE,root/group,sdk,group)
                     self.assertEqual(result['receipt_scope'],f'partial-{group}-app-union')
-                    position_count=9 if sdk==35 else 7
+                    position_count=10 if sdk==35 else 7
                     self.assertEqual(result['completed_tests'],position_count if group=='position' else complete-position_count)
                     self.assertTrue(result['deferred_tests'])
                     self.assertTrue(all(not path.exists() for path in coverage_paths(root/group)))
@@ -202,7 +202,7 @@ run_position_regression
                 calls=[shlex.split(line) for line in events.read_text().splitlines()]
                 phases = dict(POSITION_SHARDS)
                 if sdk == 35:
-                    phases[ASSEMBLY_HELP_PHASE] = {ASSEMBLY_HELP}
+                    phases[ASSEMBLY_HELP_PHASE] = {ASSEMBLY_HELP, BRETON_FIT}
                 self.assertEqual(len(calls), len(phases) + 1)
                 for args,(phase,wanted) in zip(calls,phases.items()):
                     if sdk == 35 and phase=='position-ainu-manchu':

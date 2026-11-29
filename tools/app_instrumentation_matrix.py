@@ -33,8 +33,10 @@ POSITION = 'paint.anpaint.android.AssemblyPositionDeviceTest'
 CZECH_ASSEMBLY_PLACEMENT = (EDITOR, 'czechAssemblyKeepsTraySortSeparateFromCanvasAndExportOrder')
 HAKKA_IMPORT = (EDITOR, 'hakkaTaggedDibWarningKeepsTheEditingCanvasAndAllowsOpeningSrgbPng')
 ASSEMBLY_HELP = (EDITOR, 'correctedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker')
+BRETON_FIT = (EDITOR, 'bretonPickerShowsAndActivatesBothVisibleFitCommands')
 ASSEMBLY_HELP_PHASE = 'assembly-help'
-API35_ORDINARY_EXCLUSIONS = {GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, ASSEMBLY_HELP}
+LOCALIZED_PANEL_CASES = {ASSEMBLY_HELP, BRETON_FIT}
+API35_ORDINARY_EXCLUSIONS = {GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_ASSEMBLY_PLACEMENT, HAKKA_IMPORT, *LOCALIZED_PANEL_CASES}
 POSITION_SHARDS = {
     'position-ainu-manchu': {(POSITION, method) for method in (
         'ainuKanaPositionTextAndNativeEditing', 'ainuLatinPositionTextAndNativeEditing',
@@ -111,9 +113,9 @@ def app_partition(expected: set[Identity], sdk: int) -> dict[str, set[Identity]]
     if sdk == 35:
         position.update(expected & {CZECH_ASSEMBLY_PLACEMENT})
         position_shards['position-ainu-manchu'].add(CZECH_ASSEMBLY_PLACEMENT)
-    help_cases = expected & {ASSEMBLY_HELP}
-    if help_cases != ({ASSEMBLY_HELP} if sdk == 35 else set()):
-        raise ValueError('The exact Assembly Help case is required only on API35')
+    help_cases = expected & LOCALIZED_PANEL_CASES
+    if help_cases != (LOCALIZED_PANEL_CASES if sdk == 35 else set()):
+        raise ValueError('Assembly Help and Breton Fit cases are required only on API35')
     ordinary = expected - gallery - viewport - dialog - page_chooser - vertical - seed - verify - position - help_cases
     if position != (set.union(*position_shards.values()) if sdk >= 30 else set()):
         raise ValueError('Position shards require the exact SDK-specific source identities and lower-SDK suppression')

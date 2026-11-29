@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-from app_instrumentation_matrix import (ASSEMBLY_HELP, ASSEMBLY_HELP_PHASE, phase_timeout, GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS, CZECH_ASSEMBLY_PLACEMENT, GALLERY_DRAFT, GALLERY_METHODS, GALLERY_VIEWPORT, GALLERY_VIEWPORT_METHOD, DIALOG, DIALOG_METHODS, COLOUR, COLOUR_METHODS, PAGE_COUNT, PAGE_COUNT_METHODS, POSITION, POSITION_SHARDS,
+from app_instrumentation_matrix import (ASSEMBLY_HELP, BRETON_FIT, ASSEMBLY_HELP_PHASE, phase_timeout, GALLERY_CREDIT_EDITOR, EXPORT_PICKER_EDITOR, CZECH_SAVE_AS, HAKKA_IMPORT, API35_ORDINARY_EXCLUSIONS, CZECH_ASSEMBLY_PLACEMENT, GALLERY_DRAFT, GALLERY_METHODS, GALLERY_VIEWPORT, GALLERY_VIEWPORT_METHOD, DIALOG, DIALOG_METHODS, COLOUR, COLOUR_METHODS, PAGE_COUNT, PAGE_COUNT_METHODS, POSITION, POSITION_SHARDS,
     app_partition, report_paths, verify_app_reports, verify_reports, coverage_paths, SELECTED_PHASES)
 from vertical_locale_matrix import VERTICAL_SHARDS
 from run_android_instrumentation import (RESTART_SEED, RESTART_VERIFY, declared_tests,
@@ -39,7 +39,7 @@ def receipts(source, sdk):
 class AppPartitionTest(unittest.TestCase):
     def test_exact_current_source_inventory_for_both_apis_and_korean_remains_required(self):
         for sdk, counts in ((30, {'ordinary':16, 'gallery-draft':3, **{p:2 for p in VERTICAL_SHARDS}, **{p:len(v) for p,v in POSITION_SHARDS.items()}}),
-                            (35, {ASSEMBLY_HELP_PHASE:1, 'dialog':17, 'page-chooser':1, 'gallery-draft':4, 'gallery-viewport':1, **{p:2 for p in VERTICAL_SHARDS}, **{p:len(v)+(p=='position-ainu-manchu') for p,v in POSITION_SHARDS.items()}, 'seed':1, 'verify':1})):
+                            (35, {ASSEMBLY_HELP_PHASE:2, 'dialog':17, 'page-chooser':1, 'gallery-draft':4, 'gallery-viewport':1, **{p:2 for p in VERTICAL_SHARDS}, **{p:len(v)+(p=='position-ainu-manchu') for p,v in POSITION_SHARDS.items()}, 'seed':1, 'verify':1})):
             expected, reports, digest, suppressed = receipts(SOURCE, sdk)
             result = verify_app_reports(expected, sdk, reports, digest, suppressed)
             crop = ('paint.anpaint.android.CropSelectionCountDeviceTest',
@@ -94,8 +94,8 @@ class AppPartitionTest(unittest.TestCase):
             self.assertEqual(expected_position,
                              set.union(*(app_partition(expected,sdk)[phase] for phase in POSITION_SHARDS)))
             if sdk == 35:
-                self.assertEqual(app_partition(expected, sdk)[ASSEMBLY_HELP_PHASE], {ASSEMBLY_HELP})
-                self.assertNotIn(ASSEMBLY_HELP, app_partition(expected, sdk)['ordinary'])
+                self.assertEqual(app_partition(expected, sdk)[ASSEMBLY_HELP_PHASE], {ASSEMBLY_HELP, BRETON_FIT})
+                self.assertTrue({ASSEMBLY_HELP, BRETON_FIT}.isdisjoint(app_partition(expected, sdk)['ordinary']))
                 self.assertNotIn(ASSEMBLY_HELP_PHASE, report_paths(Path('/example'), sdk, 'core'))
                 self.assertIn(ASSEMBLY_HELP_PHASE, report_paths(Path('/example'), sdk, 'position'))
                 with self.assertRaises(ValueError):
@@ -103,7 +103,7 @@ class AppPartitionTest(unittest.TestCase):
                         {phase: report for phase, report in reports.items() if phase != ASSEMBLY_HELP_PHASE},
                         digest, suppressed)
             else:
-                self.assertIn(ASSEMBLY_HELP, suppressed)
+                self.assertTrue({ASSEMBLY_HELP, BRETON_FIT} <= suppressed)
                 self.assertNotIn(ASSEMBLY_HELP_PHASE, reports)
             self.assertEqual(result['ordinary_and_gallery_total_timeout_seconds'],375 if sdk==35 else 300)
             valencian=('paint.anpaint.android.EditorDeviceTest',
