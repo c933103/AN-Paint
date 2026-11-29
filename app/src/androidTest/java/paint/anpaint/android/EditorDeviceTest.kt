@@ -2605,87 +2605,85 @@ class EditorDeviceTest {
         }
     }
 
-    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
-    fun czechEditorAndAssemblyHelpReachTheirCompleteInstalledText() {
-        val cs=context.createConfigurationContext(android.content.res.Configuration().apply {
-            setLocales(LocaleList.forLanguageTags("cs"))
+    private fun helpLocaleContext(tag: String) =
+        context.createConfigurationContext(android.content.res.Configuration().apply {
+            setLocales(LocaleList.forLanguageTags(tag))
         })
-        val en=context.createConfigurationContext(android.content.res.Configuration().apply {
-            setLocales(LocaleList.forLanguageTags("en-US"))
-        })
-        chooseAppLanguage("cs")
-        awaitReadyCzechEditor()
-        val helpLabel=cs.getString(R.string.ui_how_to_use)
-        assertNotEquals(en.getString(R.string.ui_how_to_use),helpLabel)
 
-        fun message(): TextView?=WindowInspector.getGlobalWindowViews().asReversed().firstNotNullOfOrNull {root ->
-            root.findViewById<TextView>(android.R.id.message)?.takeIf {it.isShown && it.layout!=null}
-        }
-        fun visible(view: View): Rect?=Rect().takeIf {
-            view.isShown && view.getGlobalVisibleRect(it) && !it.isEmpty
-        }?.also {offsetToScreen(view,it)}
-        fun assertHelp(resource: Int, route: String) {
-            val expected=cs.getString(resource)
-            assertNotEquals(en.getString(resource),expected)
-            awaitState("native Czech $route Help message") {message()!=null}
-            var region=Rect()
-            onMain {
-                val field=requireNotNull(message())
-                assertEquals("complete Czech text from the installed $route route",expected,field.text.toString())
-                val layout=requireNotNull(field.layout)
-                assertEquals("native layout includes the end of the Help text",expected.length,layout.getLineEnd(layout.lineCount-1))
-                assertTrue("no Help line is ellipsized",(0 until layout.lineCount).all {layout.getEllipsisCount(it)==0})
-                region=requireNotNull(visible(field))
-            }
-            fun finalLineVisible(): Boolean {
-                val field=message() ?: return false
-                val layout=field.layout ?: return false
-                val bounds=visible(field) ?: return false
-                val y=IntArray(2);field.getLocationOnScreen(y)
-                val line=layout.lineCount-1
-                val start=y[1]+field.totalPaddingTop+layout.getLineTop(line)-field.scrollY
-                val end=y[1]+field.totalPaddingTop+layout.getLineBottom(line)-field.scrollY
-                region=bounds
-                return start>=bounds.top && end<=bounds.bottom
-            }
-            var reached=false
-            for(attempt in 0..9) {
-                onMain {reached=finalLineVisible()}
-                if(reached) break
-                assertTrue("Help has a usable native scroll area",region.height()>=50)
-                assertTrue(device.swipe(region.centerX(),region.bottom-15,region.centerX(),region.top+15,18))
-                instrumentation.waitForIdleSync()
-            }
-            assertTrue("the last Czech Help line is physically reachable by scrolling: $route",reached)
-            val dismiss=Rect()
-            onMain {
-                val root=requireNotNull(message()).rootView
-                val ok=requireNotNull(root.findViewById<android.widget.Button>(android.R.id.button1))
-                assertEquals("Czech OK label in $route Help",cs.getString(R.string.ui_ok),ok.text.toString())
-                assertTrue("native OK is enabled and clickable in $route Help",ok.isEnabled && ok.isClickable)
-                dismiss.set(requireNotNull(visible(ok)) {"Visible OK in $route Help"})
-                assertEquals("full OK height visible in $route Help: $dismiss",ok.height,dismiss.height())
-                assertEquals("full OK width visible in $route Help: $dismiss",ok.width,dismiss.width())
-            }
-            // Tap the active Help window's own button, not an unscoped
-            // accessibility selector that may return stale bounds after a swipe.
-            assertTrue("native OK tap in $route Help: $dismiss",device.click(dismiss.centerX(),dismiss.centerY()))
-            awaitState("closed $route Help") {message()==null}
-            android.util.Log.i("CzechActiveHelp","route=$route locale=cs complete=true finalLineVisible=true")
-        }
+    private fun activeHelpMessage(): TextView?=WindowInspector.getGlobalWindowViews().asReversed().firstNotNullOfOrNull {root ->
+        root.findViewById<TextView>(android.R.id.message)?.takeIf {it.isShown && it.layout!=null}
+    }
+    private fun visibleHelpView(view: View): Rect?=Rect().takeIf {
+        view.isShown && view.getGlobalVisibleRect(it) && !it.isEmpty
+    }?.also {offsetToScreen(view,it)}
 
-        menu("File",helpLabel)
-        assertHelp(R.string.ui_help23,"editor")
-        menu("File",cs.getString(R.string.ui_image_assembly))
+    private fun assertInstalledHelp(localized: Context, tag: String, resource: Int, route: String,
+                                    approvedClause: String? = null) {
+        val expected=localized.getString(resource)
+        assertNotEquals(helpLocaleContext("en-US").getString(resource),expected)
+        awaitState("native $tag $route Help message") {activeHelpMessage()!=null}
+        var region=Rect()
+        onMain {
+            val field=requireNotNull(activeHelpMessage())
+            assertEquals("complete $tag text from the installed $route route",expected,field.text.toString())
+            if (approvedClause != null) {
+                assertTrue("$tag $route Help contains the exact approved wording",
+                    field.text.toString().contains(approvedClause))
+            }
+            val layout=requireNotNull(field.layout)
+            assertEquals("native layout includes the end of the Help text",expected.length,layout.getLineEnd(layout.lineCount-1))
+            assertTrue("no Help line is ellipsized",(0 until layout.lineCount).all {layout.getEllipsisCount(it)==0})
+            region=requireNotNull(visibleHelpView(field))
+        }
+        fun finalLineVisible(): Boolean {
+            val field=activeHelpMessage() ?: return false
+            val layout=field.layout ?: return false
+            val bounds=visibleHelpView(field) ?: return false
+            val y=IntArray(2);field.getLocationOnScreen(y)
+            val line=layout.lineCount-1
+            val start=y[1]+field.totalPaddingTop+layout.getLineTop(line)-field.scrollY
+            val end=y[1]+field.totalPaddingTop+layout.getLineBottom(line)-field.scrollY
+            region=bounds
+            return start>=bounds.top && end<=bounds.bottom
+        }
+        var reached=false
+        for(attempt in 0..9) {
+            onMain {reached=finalLineVisible()}
+            if(reached) break
+            assertTrue("Help has a usable native scroll area",region.height()>=50)
+            assertTrue(device.swipe(region.centerX(),region.bottom-15,region.centerX(),region.top+15,18))
+            instrumentation.waitForIdleSync()
+        }
+        assertTrue("the last $tag Help line is physically reachable by scrolling: $route",reached)
+        val dismiss=Rect()
+        onMain {
+            val root=requireNotNull(activeHelpMessage()).rootView
+            val ok=requireNotNull(root.findViewById<android.widget.Button>(android.R.id.button1))
+            assertEquals("$tag OK label in $route Help",localized.getString(R.string.ui_ok),ok.text.toString())
+            assertTrue("native OK is enabled and clickable in $route Help",ok.isEnabled && ok.isClickable)
+            dismiss.set(requireNotNull(visibleHelpView(ok)) {"Visible OK in $route Help"})
+            assertEquals("full OK height visible in $route Help: $dismiss",ok.height,dismiss.height())
+            assertEquals("full OK width visible in $route Help: $dismiss",ok.width,dismiss.width())
+        }
+        // Tap the active Help window's own button, not an unscoped
+        // accessibility selector that may return stale bounds after a swipe.
+        assertTrue("native OK tap in $route Help: $dismiss",device.click(dismiss.centerX(),dismiss.centerY()))
+        awaitState("closed $route Help") {activeHelpMessage()==null}
+        android.util.Log.i("InstalledActiveHelp","route=$route locale=$tag complete=true finalLineVisible=true")
+    }
+
+    private fun assertInstalledAssemblyHelp(localized: Context, tag: String, approvedClause: String? = null) {
+        val helpLabel=localized.getString(R.string.ui_how_to_use)
+        menu("File",localized.getString(R.string.ui_image_assembly))
         fun assembly()=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
             .filterIsInstance<org.catrobat.paintroid.classic.AssemblyActivity>().singleOrNull()
-        awaitState("actual Czech Assembly launched from File") {
+        awaitState("actual $tag Assembly launched from File") {
             assembly()?.window?.decorView?.findViewWithTag<View>("assembly_help")?.isShown==true
         }
         val target=Rect()
         onMain {
             val activity=requireNotNull(assembly())
-            assertEquals("cs",activity.resources.configuration.locales[0].toLanguageTag())
+            assertEquals(tag,activity.resources.configuration.locales[0].toLanguageTag())
             val button=activity.window.decorView.findViewWithTag<TextView>("assembly_help")
             assertEquals(helpLabel,button.text.toString())
             button.requestRectangleOnScreen(Rect(0,0,button.width,button.height),true)
@@ -2693,19 +2691,51 @@ class EditorDeviceTest {
         instrumentation.waitForIdleSync()
         onMain {
             val button=requireNotNull(assembly()).window.decorView.findViewWithTag<TextView>("assembly_help")
-            target.set(requireNotNull(visible(button)))
+            target.set(requireNotNull(visibleHelpView(button)))
         }
         assertTrue("native Assembly Help tap",device.click(target.centerX(),target.centerY()))
         instrumentation.waitForIdleSync()
-        assertHelp(R.string.ui_add_up_to_20_images_with_android_s,"assembly")
+        assertInstalledHelp(localized,tag,R.string.ui_add_up_to_20_images_with_android_s,"assembly",approvedClause)
         // Alert dismissal and restoration of the underlying Window's input
         // focus are separate events; Back must target Assembly, not its dialog.
         awaitState("Assembly owns input focus after closing Help") {
             assembly()?.let {owner -> !owner.busy && owner.window.decorView.hasWindowFocus()}==true
         }
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        awaitState("editor resumes after Czech Assembly Help") {
+        awaitState("editor resumes after $tag Assembly Help") {
             assembly()==null && it.startupReady && !it.busy && it.window.decorView.hasWindowFocus()
+        }
+    }
+
+    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
+    fun czechEditorAndAssemblyHelpReachTheirCompleteInstalledText() {
+        val cs=helpLocaleContext("cs")
+        chooseAppLanguage("cs")
+        awaitReadyCzechEditor()
+        val helpLabel=cs.getString(R.string.ui_how_to_use)
+        assertNotEquals(helpLocaleContext("en-US").getString(R.string.ui_how_to_use),helpLabel)
+        menu("File",helpLabel)
+        assertInstalledHelp(cs,"cs",R.string.ui_help23,"editor")
+        assertInstalledAssemblyHelp(cs,"cs")
+    }
+
+    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
+    fun sixCorrectedLocalesOpenTheirApprovedAssemblyHelpThroughTheNativePicker() {
+        val clauses=mapOf(
+            "de" to "Mit «Rückgängig» nehmen Sie diese Änderungen zurück; mit «Wiederholen» wenden Sie die zurückgenommenen Änderungen erneut an.",
+            "fr" to "Enlever retire uniquement cette image de l’assemblage.",
+            "it" to "Con «Annulla» puoi annullare queste modifiche; con «Ripeti» puoi riapplicare quelle annullate.",
+            "pt-PT" to "«Desfazer» anula estas alterações; «Refazer» volta a aplicar as alterações anuladas.",
+            "pt-BR" to "«Desfazer» reverte essas alterações; «Refazer» reaplica as alterações desfeitas.",
+            "id" to "Gunakan «Urungkan» untuk membatalkan perubahan ini dan «Ulangi» untuk menerapkan kembali perubahan yang telah dibatalkan."
+        )
+        for ((tag,clause) in clauses) {
+            chooseAppLanguage(tag)
+            awaitState("focused, initialized $tag editor after locale change") {
+                it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
+                    it.resources.configuration.locales[0].toLanguageTag()==tag
+            }
+            assertInstalledAssemblyHelp(helpLocaleContext(tag),tag,clause)
         }
     }
 

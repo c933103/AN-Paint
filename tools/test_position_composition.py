@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from app_instrumentation_matrix import (POSITION_SHARDS, coverage_paths, report_paths,
+from app_instrumentation_matrix import (ASSEMBLY_HELP, ASSEMBLY_HELP_PHASE, POSITION_SHARDS, coverage_paths, report_paths,
                                          verify_reports)
 from compose_device_reports import compose, record, sha256, verify_reuse_artifacts, verify_source_bundle
 from test_app_instrumentation_matrix import SOURCE, receipts
@@ -115,7 +115,7 @@ class PositionCompositionTest(unittest.TestCase):
                 for group in ('core','position'):
                     result=verify_reports(SOURCE,root/group,sdk,group)
                     self.assertEqual(result['receipt_scope'],f'partial-{group}-app-union')
-                    position_count=8 if sdk==35 else 7
+                    position_count=9 if sdk==35 else 7
                     self.assertEqual(result['completed_tests'],position_count if group=='position' else complete-position_count)
                     self.assertTrue(result['deferred_tests'])
                     self.assertTrue(all(not path.exists() for path in coverage_paths(root/group)))
@@ -182,27 +182,30 @@ class PositionCompositionTest(unittest.TestCase):
                 else:path.write_bytes(b'changed')
                 with self.assertRaises(ValueError):record(SOURCE,prebuilt,root/'new',35,'core',ENV)
 
-    def test_two_shell_shards_execute_once_even_when_first_fails(self):
-        for fault in ('none','first','last','gate'):
-            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
+    def test_bounded_shell_shards_execute_once_and_propagate_failures(self):
+        for sdk, fault in ((30,'none'), (35,'none'), (35,'first'), (35,'last'), (35,'help'), (35,'gate')):
+            with self.subTest(sdk=sdk,fault=fault), tempfile.TemporaryDirectory() as directory:
                 events=Path(directory)/'events'
                 command=r'''source tools/ci_position.sh
-report="$TEST_ROOT/report"; adb=fake; variant=debug; TEST_API=35
+report="$TEST_ROOT/report"; adb=fake; variant=debug; TEST_API="$SDK"
 progress() { :; }
 python3() {
   printf '%s\n' "$*" >> "$TEST_ROOT/events"
   case "$FAULT:$*" in
-    first:*--suite\ app-position-ainu-manchu*|last:*--suite\ app-position-tibetan-jeju-nom*|gate:*app_instrumentation_matrix.py*) return 1;;
+    first:*--suite\ app-position-ainu-manchu*|last:*--suite\ app-position-tibetan-jeju-nom*|help:*--suite\ app-assembly-help*|gate:*app_instrumentation_matrix.py*) return 1;;
   esac
 }
 run_position_regression
 '''
                 result=subprocess.run(['bash','-c',command],cwd=ROOT,
-                    env={**os.environ,'TEST_ROOT':directory,'FAULT':fault},capture_output=True,text=True,timeout=5)
+                    env={**os.environ,'TEST_ROOT':directory,'FAULT':fault,'SDK':str(sdk)},capture_output=True,text=True,timeout=5)
                 calls=[shlex.split(line) for line in events.read_text().splitlines()]
-                self.assertEqual(len(calls),3)
-                for args,(phase,wanted) in zip(calls,POSITION_SHARDS.items()):
-                    if phase=='position-ainu-manchu':
+                phases = dict(POSITION_SHARDS)
+                if sdk == 35:
+                    phases[ASSEMBLY_HELP_PHASE] = {ASSEMBLY_HELP}
+                self.assertEqual(len(calls), len(phases) + 1)
+                for args,(phase,wanted) in zip(calls,phases.items()):
+                    if sdk == 35 and phase=='position-ainu-manchu':
                         wanted=wanted|{('paint.anpaint.android.EditorDeviceTest',
                                         'czechAssemblyKeepsTraySortSeparateFromCanvasAndExportOrder')}
                     self.assertEqual(args[args.index('--suite')+1],'app-'+phase)
@@ -237,16 +240,16 @@ run_position_regression
         model=controlled_model(SHELL,RUNNER)
         script=(ROOT/'tools/ci_position.sh').read_text().replace('\\\n',' ')
         caps=re.findall(r'--suite (\S+) --timeout-seconds (\d+)',script)
-        self.assertEqual(dict(caps),{'app-'+phase:'180' for phase in POSITION_SHARDS})
+        self.assertEqual(dict(caps),{'app-'+phase:'180' for phase in (*POSITION_SHARDS, ASSEMBLY_HELP_PHASE)})
         cleanup=body(SHELL.replace('\\\n',' '),'cleanup')
         pulls=re.findall(r'timeout --kill-after=(\d+)s (\d+)s [^\n]*\bpull\b',cleanup)
         collection=model['cleanup']-sum(int(grace)+int(seconds) for grace,seconds in pulls)
-        total=model['startup']+sum(int(cap) for _,cap in caps)+2*(
+        total=model['startup']+sum(int(cap) for _,cap in caps)+len(caps)*(
             model['preparation_per_phase']+model['tail_per_phase']+model['recovery_per_phase'])+collection
-        self.assertEqual(total,876)
+        self.assertEqual(total,1161)
         position=job(WORKFLOW,'position')
         self.assertEqual(step_minutes(position,'Run prebuilt tests with deadlines and live logs'),math.ceil((total+60)/60))
-        self.assertEqual(int(one(r'^    timeout-minutes: (\d+)$',position)),16+6+4)
+        self.assertEqual(int(one(r'^    timeout-minutes: (\d+)$',position)),21+6+4)
 
     def test_native_edit_dismisses_keyboard_before_revealing_and_keeps_real_input(self):
         source=(SOURCE/'java/paint/anpaint/android/AssemblyPositionDeviceTest.kt').read_text()
