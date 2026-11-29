@@ -29,14 +29,14 @@ run_position_regression() {
     --include-test "$position_class#jejuPositionTextAndNativeEditing" \
     --include-test "$position_class#nomPositionTextAndNativeEditing" || failed=1
   if [[ "$TEST_API" == 35 ]]; then
-    phase='Installed Assembly Help: six corrected locales'
+    phase='Installed Assembly Help: nine corrected locales'
     progress "$phase"
     python3 tools/run_android_instrumentation.py --adb "$adb" \
       --apk "build/prebuilt/app/build/outputs/apk/androidTest/$variant/app-$variant-androidTest.apk" \
       --component paint.anpaint.android.test/androidx.test.runner.AndroidJUnitRunner \
       --source-tests app/src/androidTest --output "$report/app-position/assembly-help/androidTest-results" \
       --suite app-assembly-help --timeout-seconds 180 \
-      --include-test "paint.anpaint.android.EditorDeviceTest#sixCorrectedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker" || failed=1
+      --include-test "paint.anpaint.android.EditorDeviceTest#correctedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker" || failed=1
   fi
   python3 tools/app_instrumentation_matrix.py --source-tests app/src/androidTest \
     --sdk "$TEST_API" --root "$report" --group position || failed=1
