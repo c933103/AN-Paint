@@ -2715,17 +2715,22 @@ class EditorDeviceTest {
     }
 
     @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
-    fun sixCorrectedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker() {
+    fun correctedLocalesOpenCanonicalAssemblyHelpThroughTheNativePicker() {
         // The installed consumer must render the current canonical resource.
         // Wording review is separate, so legitimate translation edits never
         // require maintaining copies of approved text in this test.
-        for (tag in listOf("de", "fr", "it", "pt-PT", "pt-BR", "id")) {
+        val english=helpLocaleContext("en-US").getString(R.string.ui_add_up_to_20_images_with_android_s)
+        for (tag in listOf("de", "fr", "it", "pt-PT", "pt-BR", "id", "pl", "sv", "da")) {
+            val localized=helpLocaleContext(tag)
+            val expected=localized.getString(R.string.ui_add_up_to_20_images_with_android_s)
+            assertTrue("$tag Assembly Help resource is not empty",expected.isNotBlank())
+            assertNotEquals("$tag Assembly Help must not fall back to English",english,expected)
             chooseAppLanguage(tag)
             awaitState("focused, initialized $tag editor after locale change") {
                 it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
                     it.resources.configuration.locales[0].toLanguageTag()==tag
             }
-            assertInstalledAssemblyHelp(helpLocaleContext(tag),tag)
+            assertInstalledAssemblyHelp(localized,tag)
         }
     }
 
