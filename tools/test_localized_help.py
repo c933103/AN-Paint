@@ -61,6 +61,15 @@ class LocalizedHelpTests(unittest.TestCase):
     def setUpClass(cls):
         cls.locales = catalogues()
 
+    def test_breton_viewport_fit_has_its_own_caption_and_manual_reference(self):
+        br = self.locales["values-b+br"]
+        fit = caption(br["ui_fit"])
+        self.assertEqual(caption("Diskouez ar steuenn a-bezh"), fit)
+        self.assertIn(caption("Ar bouton") + fit, displayed(br[MANUAL]))
+        self.assertNotEqual(fit, caption(br["ui_fit_image"]))
+        self.assertNotEqual(fit, caption(br["ui_fit_selection34"]))
+        self.assertIn("steuenn", br["ui_fit_entire_canvas_in_view"])
+
     def test_mongolian_legacy_assembly_help_preserves_the_image_limit(self):
         # Check the assembly section of this specific legacy resource. The
         # separate assembly manual and limit-error labels cannot satisfy it.
