@@ -47,6 +47,8 @@ import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import org.catrobat.paintroid.R
 import org.catrobat.paintroid.classic.AssemblyActivity
+import org.catrobat.paintroid.classic.AssemblyImage
+import org.catrobat.paintroid.classic.AssemblyRenderer
 import org.catrobat.paintroid.classic.Attachment
 import org.catrobat.paintroid.classic.ImageAssembly
 import org.catrobat.paintroid.classic.ImagePosition
@@ -2806,6 +2808,114 @@ class EditorDeviceTest {
                     it.resources.configuration.locales[0].toLanguageTag()==tag
             }
             assertInstalledAssemblyHelp(localized,tag)
+        }
+    }
+
+    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
+    fun correctedAssemblyMemoryWarningsReachTheNativeDialog() {
+        val warning=R.string.ui_assembly_source_memory_floor
+        val english=helpLocaleContext("en-US").getString(warning)
+        val minimum=ImageDimensions(1,1)
+        val source=fixture("assembly-memory-minimum.png")
+        val bitmap=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888)
+        try {
+            source.outputStream().use {assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
+        } finally {bitmap.recycle()}
+        val bytes=source.readBytes()
+        val fixture=AssemblyImage("memory-minimum",source,source.name,null,minimum,position=ImagePosition(0,0))
+        fun assembly()=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<AssemblyActivity>().singleOrNull()
+        val showOutput=AssemblyActivity::class.java.getDeclaredMethod("outputSizeDialog",
+            AssemblyRenderer::class.java,Boolean::class.javaPrimitiveType!!,ImageDimensions::class.java)
+            .apply {isAccessible=true}
+        for(tag in listOf("tok","se","yua")) {
+            val localized=helpLocaleContext(tag)
+            val expected=localized.getString(warning)
+            assertTrue("$tag has its own complete memory warning",expected.isNotBlank())
+            assertNotEquals("$tag must not show the English fallback",english,expected)
+            chooseAppLanguage(tag)
+            awaitState("focused $tag editor before opening Assembly") {
+                it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
+                    it.resources.configuration.locales[0].toLanguageTag()==tag
+            }
+            menu("File",localized.getString(R.string.ui_image_assembly))
+            try {
+                awaitState("focused $tag Assembly opened through the File menu") {
+                    assembly()?.let {owner -> !owner.busy && owner.window.decorView.hasWindowFocus() &&
+                        owner.resources.configuration.locales[0].toLanguageTag()==tag}==true
+                }
+                lateinit var beforeImages: List<AssemblyImage>
+                lateinit var beforeLayout: Map<String,Rect>
+                onMain {
+                    val owner=requireNotNull(assembly())
+                    beforeImages=owner.assembly.images.toList()
+                    beforeLayout=owner.assembly.layout()
+                    val budget=ImageMemoryPolicy.forDevice(owner).workingBytes
+                    assertTrue(budget>0)
+                    // Keep actual allocations tiny and drive the real dialog with a renderer
+                    // that fails admission only when its resident work is included.
+                    val geometry=mapOf(fixture.id to Rect(0,0,1,1))
+                    assertTrue(AssemblyRenderer(owner,listOf(fixture),geometry,0).fits(minimum))
+                    val renderer=AssemblyRenderer(owner,listOf(fixture),geometry,budget/4+1024*1024)
+                    assertFalse(renderer.fits(minimum))
+                    assertNull(renderer.suggested())
+                    showOutput.invoke(owner,renderer,false,null)
+                }
+                awaitState("localized $tag assembly memory dialog") {
+                    val field=activeHelpMessage()
+                    field!=null && field.text.toString()==expected && field.rootView.hasWindowFocus()
+                }
+                val region=Rect()
+                var endVisible=false
+                repeat(6) {
+                    if (!endVisible) {
+                        onMain {
+                            val field=requireNotNull(activeHelpMessage())
+                            val layout=requireNotNull(field.layout)
+                            region.set(requireNotNull(visibleHelpView(field)))
+                            val location=IntArray(2)
+                            field.getLocationOnScreen(location)
+                            val top=location[1]+field.totalPaddingTop-field.scrollY
+                            val last=layout.lineCount-1
+                            endVisible=top+layout.getLineTop(last)>=region.top &&
+                                top+layout.getLineBottom(last)<=region.bottom
+                        }
+                        if (!endVisible && it<5) {
+                            assertTrue("Visible warning scroll area: $region",region.height()>44)
+                            assertTrue(device.swipe(region.centerX(),region.bottom-16,region.centerX(),region.top+16,16))
+                            instrumentation.waitForIdleSync()
+                        }
+                    }
+                }
+                assertTrue("$tag warning's last line is visible",endVisible)
+                val dismiss=Rect()
+                onMain {
+                    val field=requireNotNull(activeHelpMessage())
+                    val layout=requireNotNull(field.layout)
+                    assertEquals(expected.length,layout.getLineEnd(layout.lineCount-1))
+                    assertTrue((0 until layout.lineCount).none {layout.getEllipsisCount(it)>0})
+                    assertNull(field.rootView.findViewWithTag<EditText>("assembly_size_width"))
+                    val ok=requireNotNull(field.rootView.findViewById<Button>(android.R.id.button1))
+                    assertEquals(localized.getString(R.string.ui_ok),ok.text.toString())
+                    assertTrue(ok.isEnabled && ok.isClickable)
+                    dismiss.set(requireNotNull(visibleHelpView(ok)))
+                }
+                assertTrue(device.click(dismiss.centerX(),dismiss.centerY()))
+                awaitState("$tag assembly returns unchanged after OK") {
+                    activeHelpMessage()==null && assembly()?.window?.decorView?.hasWindowFocus()==true
+                }
+                onMain {
+                    val owner=requireNotNull(assembly())
+                    assertEquals(beforeImages,owner.assembly.images)
+                    assertEquals(beforeLayout,owner.assembly.layout())
+                }
+                assertArrayEquals(bytes,source.readBytes())
+            } finally {
+                onMain {assembly()?.finish()}
+            }
+            awaitState("editor regained focus after $tag Assembly") {
+                assembly()==null && it.startupReady && !it.busy && it.window.decorView.hasWindowFocus()
+            }
         }
     }
 
