@@ -796,6 +796,87 @@ class EditorDeviceTest {
         onMain {assertNull(it.lastIoError)}
     }
 
+    @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
+    fun localizedFilenameWarningUsesNativeControlsThroughSaveAs() {
+        fun strings(tag: String)=context.createConfigurationContext(android.content.res.Configuration().apply {
+            setLocales(LocaleList.forLanguageTags(tag))
+        })
+        val english=strings("en-US")
+        val badName="draft:day?1"
+        val replacement="draft_day_1.png"
+        fun pickerRequests()=monitor.requests.filter {it.action==Intent.ACTION_CREATE_DOCUMENT}
+        fun warningRoot(): View?=WindowInspector.getGlobalWindowViews().lastOrNull {root ->
+            root.hasWindowFocus() && root.findViewById<TextView>(android.R.id.message)?.isShown==true
+        }
+        for(tag in listOf("ko-KR","it","pt-BR")) {
+            val local=strings(tag)
+            chooseAppLanguage(tag)
+            awaitState("focused Save As editor in $tag") {
+                it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
+                    it.resources.configuration.locales[0].toLanguageTag()==tag
+            }
+            val count=pickerRequests().size
+            menu("File",local.getString(R.string.save20_title))
+            awaitState("visible editable filename in $tag") {
+                creditDialogRoot()?.findViewWithTag<View>("export_filename")?.isShown==true
+            }
+            onMain {
+                val root=requireNotNull(creditDialogRoot())
+                assertEquals("PNG",root.findViewWithTag<android.widget.Spinner>("export_format").selectedItem.toString())
+                root.findViewWithTag<EditText>("export_filename").setText(badName)
+            }
+            positive()
+            awaitState("focused filename warning in $tag") {warningRoot()!=null}
+            assertEquals("$tag warning must precede the picker",count,pickerRequests().size)
+            val editBounds=Rect()
+            onMain {
+                val warning=requireNotNull(warningRoot())
+                val message=warning.findViewById<TextView>(android.R.id.message).text.toString()
+                assertEquals(tag,local.getString(R.string.save_filename_replacement,replacement),message)
+                assertNotEquals(tag,english.getString(R.string.save_filename_replacement,replacement),message)
+                for((id,label) in listOf(android.R.id.button1 to R.string.save_use_filename,
+                    android.R.id.button2 to R.string.save_edit_filename)) {
+                    val button=warning.findViewById<Button>(id)
+                    val bounds=Rect()
+                    assertTrue("$tag action $id must be reachable",button.isShown && button.isEnabled &&
+                        button.getGlobalVisibleRect(bounds) && !bounds.isEmpty)
+                    assertTrue("$tag action $id uses localized text",
+                        button.text.toString().equals(local.getString(label),ignoreCase=true))
+                    assertFalse("$tag action $id still falls back to English",
+                        button.text.toString().equals(english.getString(label),ignoreCase=true))
+                    if(id==android.R.id.button2) {
+                        offsetToScreen(button,bounds)
+                        editBounds.set(bounds)
+                    }
+                }
+            }
+            assertTrue("$tag Edit name receives native input",device.click(editBounds.centerX(),editBounds.centerY()))
+            awaitState("Edit name retains entered text in $tag") {
+                val root=creditDialogRoot()
+                root?.hasWindowFocus()==true &&
+                    root.findViewWithTag<EditText>("export_filename")?.text?.toString()==badName
+            }
+            assertEquals("$tag Edit name must not open a picker",count,pickerRequests().size)
+            positive()
+            awaitState("filename warning is shown again in $tag") {warningRoot()!=null}
+            // Two positive buttons exist in the stacked windows; target the focused warning.
+            val useBounds=Rect()
+            onMain {
+                val use=requireNotNull(warningRoot()).findViewById<Button>(android.R.id.button1)
+                assertTrue(use.getGlobalVisibleRect(useBounds) && !useBounds.isEmpty)
+                offsetToScreen(use,useBounds)
+            }
+            assertTrue("$tag Use this name receives native input",device.click(useBounds.centerX(),useBounds.centerY()))
+            awaitState("cancelled external picker returns to editor in $tag") {
+                pickerRequests().size==count+1 && creditDialogRoot()==null && !it.busy &&
+                    it.window.decorView.hasWindowFocus()
+            }
+            val request=pickerRequests().last()
+            assertEquals(tag,"image/png",request.type)
+            assertEquals(tag,replacement,request.getStringExtra(Intent.EXTRA_TITLE))
+        }
+    }
+
     @Test fun jpegQualityChangesOutputAndEveryAdditionalFormatReachesTheCorrectFilePicker() {
         // Keep the existing JPEG/format journey and test its real Czech controls on API 35.
         val czech=Build.VERSION.SDK_INT==35
