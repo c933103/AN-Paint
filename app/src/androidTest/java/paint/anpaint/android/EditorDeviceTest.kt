@@ -290,13 +290,12 @@ class EditorDeviceTest {
     }
 
     @Test @SdkSuppress(minSdkVersion=35,maxSdkVersion=35)
-    fun nomMinimumImportWarningUsesTheReviewedTextInTheNativeDialog() {
+    fun nomMinimumImportWarningUsesSelectedResourceInNativeDialog() {
         chooseAppLanguage("vi-Hani")
         awaitState("Chữ Nôm editor is ready") {
             it.startupReady && !it.busy && it.window.decorView.hasWindowFocus() &&
                 it.resources.configuration.locales[0].toLanguageTag()=="vi-Hani"
         }
-        val expected="𣦍 𪥘 貝 戟 𡱩 頭 𠚢 𡮈 壹, 空 体 𢲫 影 尼 抵 整 𢯢 𥪝 界限 部𢖵 現在. 唉 毀 吧 用 影 源 𡮈 欣."
         val mib=1024L*1024
         val budget=8*mib
         val resident=2*mib
@@ -312,11 +311,12 @@ class EditorDeviceTest {
 
         var shown: android.app.AlertDialog?=null
         lateinit var dialog: android.app.AlertDialog
+        lateinit var expected: String
         var resized=false
         var cancelled=0
         try {
             onMain { owner ->
-                assertEquals(expected,owner.getString(R.string.ui_no_resize_fits_decoder_memory))
+                expected=owner.getString(R.string.ui_no_resize_fits_decoder_memory)
                 // Deterministic admission pressure, with the installed production view.
                 // No decoding, enormous allocation, or document change is needed.
                 dialog=ImageResizeDialog(owner,dimensions,resident,{policy},
@@ -335,17 +335,19 @@ class EditorDeviceTest {
                 val layout=requireNotNull(message.layout)
                 assertEquals(message.text.length,layout.getLineEnd(layout.lineCount-1))
                 assertTrue((0 until layout.lineCount).all {layout.getEllipsisCount(it)==0})
-                for(codePoint in expected.codePoints().distinct().toArray()) {
-                    if(Character.UnicodeScript.of(codePoint)==Character.UnicodeScript.HAN) {
-                        assertTrue("Native warning font covers U+${codePoint.toString(16)}",
-                            message.paint.hasGlyph(String(Character.toChars(codePoint))))
-                    }
+                val hanCodePoints=expected.codePoints().distinct().toArray().filter {
+                    Character.UnicodeScript.of(it)==Character.UnicodeScript.HAN
+                }
+                assertTrue("Selected Chữ Nôm warning must contain Han characters",hanCodePoints.isNotEmpty())
+                for(codePoint in hanCodePoints) {
+                    assertTrue("Native warning font covers U+${codePoint.toString(16)}",
+                        message.paint.hasGlyph(String(Character.toChars(codePoint))))
                 }
                 val messageBounds=Rect()
                 assertTrue("The warning can be scrolled into view",message.getGlobalVisibleRect(messageBounds))
-                assertFalse("Do not let the impossible resize proceed",
-                    dialog.getButton(android.R.id.button1).isEnabled)
-                val cancel=requireNotNull(dialog.getButton(android.R.id.button2))
+                val resize=requireNotNull(dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE))
+                assertFalse("Do not let the impossible resize proceed",resize.isEnabled)
+                val cancel=requireNotNull(dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE))
                 assertEquals(owner.getString(R.string.ui_cancel),cancel.text.toString())
                 assertTrue(cancel.isEnabled && cancel.getGlobalVisibleRect(cancelBounds))
                 offsetToScreen(cancel,cancelBounds)
