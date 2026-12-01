@@ -2937,8 +2937,11 @@ class EditorDeviceTest {
                     // that fails admission only when its resident work is included.
                     val geometry=mapOf(fixture.id to Rect(0,0,1,1))
                     assertTrue(AssemblyRenderer(owner,listOf(fixture),geometry,0).fits(minimum))
-                    val renderer=AssemblyRenderer(owner,listOf(fixture),geometry,budget/4+1024*1024)
-                    assertFalse(renderer.fits(minimum))
+                    // The policy resamples available system memory on each call.
+                    // Its API 35 working budget cannot exceed twice the VM max heap.
+                    val residentPixelsAboveBudget=Runtime.getRuntime().maxMemory()/2+1024*1024L
+                    val renderer=AssemblyRenderer(owner,listOf(fixture),geometry,residentPixelsAboveBudget)
+                    assertFalse("$tag minimum must exceed the live budget with the synthetic resident pixels",renderer.fits(minimum))
                     assertNull(renderer.suggested())
                     showOutput.invoke(owner,renderer,false,null)
                 }
