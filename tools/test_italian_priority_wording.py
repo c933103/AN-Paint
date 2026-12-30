@@ -30,7 +30,7 @@ class ItalianPriorityWording(unittest.TestCase):
         definitions = (CLASSIC / 'EditorNavigation.kt').read_text()
         for binding in ('OPEN(R.string.ui_load_image)', 'SAVE_AS(R.string.save20_title)'):
             self.assertIn(binding, definitions)
-        for call in ('EditorCommand.OPEN to {confirmReplacement {launchOpen(false)}}',
+        for call in ('EditorCommand.OPEN to {confirmReplacement(openingFile=true) {launchOpen(false)}}',
                      'EditorCommand.SAVE_AS to {showSaveOptions('):
             self.assertIn(call, source)
 

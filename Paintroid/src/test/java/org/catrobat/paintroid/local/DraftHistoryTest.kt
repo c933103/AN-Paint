@@ -1,6 +1,7 @@
 /* AN Paint contributors, 2026. GNU AGPL-3.0-or-later. */
 package org.catrobat.paintroid.local
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import org.catrobat.paintroid.classic.*
 import org.json.JSONObject
@@ -12,6 +13,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.concurrent.Executor
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -40,6 +42,28 @@ class DraftHistoryTest {
             second.undo();assertEquals(Color.WHITE,second.bitmap.getPixel(0,0));assertFalse(second.canUndo)
         } finally {second.close();folder.deleteRecursively()}
     }
+    @Test fun openingDetachesUndoAndRedoBeforeCleanupWithoutDeletingLaterEdits() {
+        val folder=directory()
+        val doc=PaintDocument(8,6,folder)
+        val queued=mutableListOf<Runnable>()
+        try {
+            doc.foreground=Color.RED;doc.fill(0,0)
+            doc.foreground=Color.GREEN;doc.fill(0,0)
+            doc.undo()
+            val old=doc.historySnapshot()
+            val files=listOf(old.undo.single().file,old.redo.single().file)
+            val incoming=Bitmap.createBitmap(5,4,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.BLUE)}
+            doc.replace(incoming,historyCleanup=Executor {queued.add(it)})
+            assertFalse(doc.canUndo);assertFalse(doc.canRedo)
+            assertTrue(files.all {it.isFile})
+            doc.foreground=Color.YELLOW;doc.fill(0,0)
+            queued.single().run()
+            assertTrue(files.none {it.exists()})
+            doc.undo()
+            assertEquals(Color.BLUE,doc.bitmap.getPixel(0,0))
+        } finally {doc.close();folder.deleteRecursively()}
+    }
+
     @Test fun incompleteHistoryWriteKeepsThePreviousAtomicDraftAndDamagedHistoryDoesNotDiscardItsCanvas() {
         val folder=directory();val store=AutosaveStore(folder);val doc=PaintDocument(8,6,File(folder,"cache"))
         try {
