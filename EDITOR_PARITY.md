@@ -23,7 +23,7 @@ and its tests remain available in Git history.
 | Centre canvas | Fit both fits and centres the canvas in the viewport. |
 | Resize, rotate, flip, canvas bounds | Image menu; pixel/percentage dimensions, aspect lock and touch trim/expand. Counterclockwise rotation is also attainable with repeated clockwise rotation. |
 | Colour presets/history and numeric selection | Palette, Honeycomb, RGB/HSV/HSL/hex, custom swatches and four additional recent-colour cells at the far right. |
-| Load/replace and insert | File > Load image; File > Insert image into canvas. |
+| Load/replace and insert | File > Open replaces the canvas. Draw > Insert > Other images inserts a floating selection. |
 | Online media gallery | File > Catrobat sticker gallery, directly below Insert image; source links and attribution under Help > Image credits. This is an online gallery, not a bundled image collection. |
 | PNG/JPEG export and JPEG quality | File Save options; JPEG quality slider and exact numeric entry. JPEG XL adds lossless/lossy export and import, including assembly crops. |
 | Save copy and sharing | Save exports to an Android-selected location; Save and share exports successfully before opening Android sharing. |

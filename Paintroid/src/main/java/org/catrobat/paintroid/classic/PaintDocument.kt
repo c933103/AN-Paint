@@ -9,6 +9,7 @@ import org.catrobat.paintroid.R
 import android.graphics.*
 import android.os.Build
 import java.util.ArrayDeque
+import java.util.concurrent.Executor
 import java.io.File
 
 enum class PaintTool(private val labelId: Int, private val hintId: Int) {
@@ -194,21 +195,31 @@ class PaintDocument(width: Int = 1024, height: Int = 768,
         catch (error: Throwable) { copy.recycle(); throw error }
     }
 
-    fun replace(image: Bitmap, asEdit: Boolean = false, retainCredits: Boolean = asEdit) {
+    fun replace(image: Bitmap, asEdit: Boolean = false, retainCredits: Boolean = asEdit,
+                historyCleanup: Executor? = null) {
         val incoming = if (!image.isMutable || !canonicalPixels(image)) copyToCanvasFormat(image) else image
         try {
             Canvas(incoming).drawColor(background,PorterDuff.Mode.DST_OVER)
             incoming.setHasAlpha(false)
             if (asEdit) checkpoint()
+            else if (canUndo || canRedo) {
+                // Only the old, immutable entries may cross the worker boundary.
+                // Never traverse a live stack or delete a new document’s snapshots.
+                if (historyCleanup != null) {
+                    val obsolete = undo + redo
+                    historyCleanup.execute { obsolete.forEach(history::discard) }
+                } else {
+                    undo.forEach(history::discard)
+                    redo.forEach(history::discard)
+                }
+                undo.clear()
+                redo.clear()
+            }
         } catch (error: Throwable) {
             if (incoming !== image) incoming.recycle()
             throw error
         }
         if (!retainCredits) committedCredits.clear()
-        if (!asEdit) {
-            undo.forEach { history.discard(it) }; undo.clear()
-            redo.forEach { history.discard(it) }; redo.clear()
-        }
         clearSelection()
         if (bitmap !== incoming) bitmap.recycle()
         if (image !== incoming && !image.isRecycled) image.recycle()

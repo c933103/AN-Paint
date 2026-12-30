@@ -160,7 +160,12 @@ outward to expand on any side, then Apply bounds. BG fills new areas without
 scaling existing pixels. Cancel and Undo remain available. New, Resize image,
 Canvas size and oversized-image dialogs support Pixels/Percent and aspect lock.
 
-File > Load image uses Android's document picker. Images within the dynamic
+File > Open uses Android's document picker. The editor keeps pending shapes,
+bounds and floating selections intact until the new image is ready or you
+choose Save. Opening the picker defers the stop autosave and cancels an
+unfinished draft write. Cancelling or failing to open resumes autosave of
+the current drawing. If Android kills the process while the picker is open,
+recovery can only restore the last completed draft. Images within the dynamic
 memory budget load at original resolution. Larger inputs show dimensions,
 exact pixel count and decoded/working memory estimates before an explicit
 resize choice. Source files are never overwritten or automatically downsized.

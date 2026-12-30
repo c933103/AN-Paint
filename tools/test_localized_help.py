@@ -80,6 +80,17 @@ class LocalizedHelpTests(unittest.TestCase):
         section = re.split(r"\\n\\n|\n\s*\n", manual.split(route, 1)[1])[0]
         self.assertRegex(section, rf"\b{limit}\s+ᠬᠦᠷᠲᠡᠯᠡᠬᠢ\s+ᠵᠢᠷᠤᠭ\b")
 
+    def test_open_routes_in_the_manual_and_recovery_instructions(self):
+        keys = ("ui_menu_file", "ui_load_image")
+        for locale, local in self.locales.items():
+            rendered = {**self.locales["values"], **local}
+            route = route_pattern(rendered, keys)
+            for resource in (MANUAL, "ui_recovery_copy_exported_extract_canvas_png_from_the",
+                             "ui_recovery_copy_exported_unverified", "ui_recovery_copy_preserved_unverified"):
+                if resource in local:
+                    with self.subTest(locale=locale, resource=resource):
+                        self.assertRegex(displayed(resolve_string(rendered, resource)), route)
+
     def test_active_gallery_routes_name_the_actual_controls(self):
         keys = ("ui_menu_file", "ui_about_credits23", "ui_image_credits")
         for locale, local in self.locales.items():

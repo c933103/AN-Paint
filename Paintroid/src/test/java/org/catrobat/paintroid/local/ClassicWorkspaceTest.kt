@@ -33,7 +33,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -153,7 +157,7 @@ class ClassicWorkspaceTest {
         shadowOf(activity.application).denyPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_EXTERNAL_STORAGE)
         menu("File", 1)
         val launch = shadowOf(activity).nextStartedActivityForResult
-        assertNotNull("File > Load image must invoke Android", launch)
+        assertNotNull("File > Open must invoke Android", launch)
         assertEquals(ClassicPaintActivity.OPEN_IMAGE, launch.requestCode)
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
         assertTrue(launch.intent.hasCategory(Intent.CATEGORY_OPENABLE))
@@ -173,6 +177,129 @@ class ClassicWorkspaceTest {
         menu("File", 1); receive(Activity.RESULT_CANCELED)
         assertEquals(96, doc.bitmap.width); assertNull(activity.lastIoError); assertFalse(doc.dirty)
     }
+    private fun answerOpenPrompt(which: Int) {
+        val prompt=ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(prompt.isShowing)
+        val button=prompt.getButton(which)
+        assertTrue(button.isEnabled)
+        assertTrue(button.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun discardingLargeCanvasSkipsBothPendingEditAndStopCheckpointUntilReplacement() {
+        fixture()
+        doc.newImage(4000,3000)
+        doc.bitmap.setPixel(2,3,Color.MAGENTA)
+        doc.edited()
+        val original=doc.bitmap
+        canvas.beginTrim()
+        canvas.trim!!.set(Rect(1,1,3999,2999))
+        canvas.onStatus()
+        val store=AutosaveStore(activity.filesDir)
+        menu("File",1)
+        shadowOf(Looper.getMainLooper()).idleFor(2,TimeUnit.SECONDS)
+        assertFalse(activity.busy)
+        assertSame(original,doc.bitmap)
+        assertTrue(canvas.hasPendingEdit)
+        assertFalse(doc.canUndo)
+        answerOpenPrompt(AlertDialog.BUTTON_NEUTRAL)
+        controller.pause().stop()
+        try {
+            shadowOf(Looper.getMainLooper()).idleFor(2,TimeUnit.SECONDS)
+            assertFalse("Picker stop must not enqueue a draft",activity.busy)
+            assertFalse(store.file.exists())
+            assertSame(original,doc.bitmap)
+            assertTrue(canvas.hasPendingEdit)
+        } finally {controller.start().resume().visible()}
+        receive()
+        assertNull(activity.lastIoError)
+        assertFalse("No discarded pixels should reach the draft",store.file.exists())
+        assertTrue(original.isRecycled)
+        assertFalse(canvas.hasPendingEdit)
+        assertFalse(doc.canUndo)
+        assertEquals(Color.BLUE,doc.bitmap.getPixel(2,3))
+        shadowOf(Looper.getMainLooper()).idleFor(2,TimeUnit.SECONDS)
+        awaitIo()
+        val draft=store.read {_,_->}
+        try {assertEquals(24,draft.image.width);assertEquals(Color.BLUE,draft.image.getPixel(2,3))}
+        finally {draft.image.recycle()}
+    }
+
+    @Test fun keepEditingAndCancelledPickerRetainUncommittedTrimAndResumeAutosave() {
+        val bounds=Rect(5,7,81,84)
+        canvas.beginTrim()
+        canvas.trim!!.set(bounds)
+        canvas.onStatus()
+        assertFalse(doc.dirty)
+        menu("File",1)
+        answerOpenPrompt(AlertDialog.BUTTON_NEGATIVE)
+        assertNull(shadowOf(activity).nextStartedActivityForResult)
+        assertEquals(bounds,canvas.trim!!.rect)
+        menu("File",1)
+        answerOpenPrompt(AlertDialog.BUTTON_NEUTRAL)
+        receive(Activity.RESULT_CANCELED)
+        assertFalse(doc.dirty)
+        assertEquals(bounds,canvas.trim!!.rect)
+        assertFalse(doc.canUndo)
+        shadowOf(Looper.getMainLooper()).idleFor(2,TimeUnit.SECONDS)
+        awaitIo()
+        val draft=AutosaveStore(activity.filesDir).read {_,_->}
+        try {
+            assertEquals(96,draft.image.width)
+            assertEquals("[5,7,81,84]",draft.metadata.getJSONObject("canvas").getJSONArray("bounds").toString())
+        } finally {draft.image.recycle()}
+    }
+
+    @Test fun failedReplacementPreservesFloatingPixelsAndUndoAndAutosavesThem() {
+        val floating=Bitmap.createBitmap(8,6,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.GREEN)}
+        doc.paste(floating,takeOwnership=true)
+        val selection=doc.selection!!
+        val history=doc.historySnapshot()
+        provider.file.writeText("unsupported")
+        menu("File",1)
+        answerOpenPrompt(AlertDialog.BUTTON_NEUTRAL)
+        receive()
+        assertNotNull(activity.lastIoError)
+        assertSame(selection,doc.selection)
+        assertTrue(selection.floating)
+        assertTrue(doc.dirty)
+        assertEquals(Color.WHITE,doc.bitmap.getPixel(2,3))
+        assertEquals(history,doc.historySnapshot())
+        shadowOf(Looper.getMainLooper()).idleFor(2,TimeUnit.SECONDS)
+        awaitIo()
+        val draft=AutosaveStore(activity.filesDir).read {_,_->}
+        try {assertEquals(Color.GREEN,draft.floating!!.getPixel(2,3))}
+        finally {draft.image.recycle();draft.floating?.recycle()}
+    }
+
+    @Test fun openCanLaunchWhileAnAutosaveOwnsTheWorkerAndWithdrawThatWrite() {
+        fixture()
+        doc.edited()
+        val release=CountDownLatch(1)
+        val worker=ReflectionHelpers.getField<ExecutorService>(activity,"worker")
+        worker.execute {check(release.await(15,TimeUnit.SECONDS))}
+        try {
+            shadowOf(Looper.getMainLooper()).idleFor(2,TimeUnit.SECONDS)
+            assertTrue(activity.busy)
+            val root=activity.window.decorView
+            assertTrue(root.findViewWithTag<View>("command_File_1").isEnabled)
+            assertFalse(root.findViewWithTag<View>("command_File_2").isEnabled)
+            menu("File",1)
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+            answerOpenPrompt(AlertDialog.BUTTON_NEUTRAL)
+            val launch=shadowOf(activity).nextStartedActivityForResult
+            assertEquals(ClassicPaintActivity.OPEN_IMAGE,launch.requestCode)
+            shadowOf(activity).receiveResult(launch.intent,Activity.RESULT_OK,Intent().setData(uri))
+            assertTrue(activity.busy)
+        } finally {release.countDown()}
+        awaitIo()
+        assertNull(activity.lastAutosaveError)
+        assertNull(activity.lastIoError)
+        assertFalse(AutosaveStore(activity.filesDir).file.exists())
+        assertEquals(24,doc.bitmap.width)
+        assertEquals(Color.BLUE,doc.bitmap.getPixel(2,3))
+    }
+
     @Test fun fileImportCreatesMovableSelectionAndAppliesImage() {
         fixture(Bitmap.CompressFormat.JPEG)
         EditorTestNavigation.otherImage(activity,0); receive()
@@ -294,7 +421,11 @@ class ClassicWorkspaceTest {
     }
     @Test fun successfulSaveBeforeOpenInvokesLoadPickerOnlyAfterSaving() {
         tool(PaintTool.PENCIL); drag(10f, 10f, 60f, 10f)
+        canvas.beginTrim()
+        canvas.trim!!.set(Rect(0,0,75,60))
+        canvas.onStatus()
         menu("File", 1)
+        assertTrue(canvas.hasPendingEdit)
         (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         receive()
@@ -302,6 +433,10 @@ class ClassicWorkspaceTest {
         assertNotNull(open); assertEquals(ClassicPaintActivity.OPEN_IMAGE, open.requestCode)
         assertTrue(provider.file.length() > 0); assertFalse(doc.dirty)
         assertTrue(inkCount() > 0)
+        assertFalse(canvas.hasPendingEdit)
+        val saved=BitmapFactory.decodeFile(provider.file.path)
+        try {assertEquals(75,saved.width);assertEquals(60,saved.height)}
+        finally {saved.recycle()}
     }
     @Test fun sourceExportMenuWritesTheBundledSourceZip() {
         menu("File", 8); (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).listView.performItemClick(null,3,3); receive()

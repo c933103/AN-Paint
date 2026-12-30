@@ -116,7 +116,13 @@ class AutosaveStore(directory: File) {
         it.isFile && it.name.startsWith("classic-draft-recovery-") && it.extension=="zip"
     }?.sortedByDescending { it.lastModified() } ?: emptyList()
 
-    fun write(image: Bitmap, floating: Bitmap?, metadata: JSONObject,history: RasterHistory.Snapshot = RasterHistory.Snapshot()) = state.ioLock.withLock {
+    internal class WriteCancelled : IOException()
+
+    fun write(image: Bitmap, floating: Bitmap?, metadata: JSONObject,
+              history: RasterHistory.Snapshot = RasterHistory.Snapshot(),
+              cancelled: () -> Boolean = {false}) = state.ioLock.withLock {
+        fun checkActive() { if (cancelled()) throw WriteCancelled() }
+        checkActive()
         state.revision.incrementAndGet()
         // Validate the exact serialized bytes before opening an AtomicFile transaction.
         // This also protects non-credit metadata (polygon points, names and tool state).
@@ -124,16 +130,28 @@ class AutosaveStore(directory: File) {
         HistoryArchive.validate(history)
         val stream=atomic.startWrite()
         try {
-            val zip=ZipOutputStream(stream).apply { setLevel(0) }
+            // Stop discarded work at a PNG or undo-stream chunk. Keep the
+            // writer as sole owner until failWrite rolls the transaction back.
+            val zip=object : ZipOutputStream(stream) {
+                override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                    checkActive()
+                    super.write(bytes,offset,length)
+                }
+            }.apply { setLevel(0) }
             fun entry(name: String, action: () -> Unit) {
                 zip.putNextEntry(ZipEntry(name)); action(); zip.closeEntry()
             }
             entry("draft.json") { zip.write(metadataBytes) }
-            entry("canvas.png") { if (!image.compress(Bitmap.CompressFormat.PNG,100,zip)) throw IOException(ui(R.string.ui_autosave_image_encoding_failed)) }
-            if (floating != null) entry("floating.png") {
-                if (!floating.compress(Bitmap.CompressFormat.PNG,100,zip)) throw IOException(ui(R.string.ui_autosave_selection_encoding_failed))
+            fun png(name: String, bitmap: Bitmap, @androidx.annotation.StringRes error: Int) = entry(name) {
+                val encoded=bitmap.compress(Bitmap.CompressFormat.PNG,100,zip)
+                // Some encoders report a rejected output stream as false.
+                checkActive()
+                if (!encoded) throw IOException(ui(error))
             }
+            png("canvas.png",image,R.string.ui_autosave_image_encoding_failed)
+            if (floating != null) png("floating.png",floating,R.string.ui_autosave_selection_encoding_failed)
             HistoryArchive.write(zip,history)
+            checkActive()
             // AtomicFile logs some sync failures. Surface them before reporting durable adoption.
             zip.finish(); zip.flush(); stream.fd.sync(); atomic.finishWrite(stream)
         } catch (error: Throwable) { atomic.failWrite(stream); throw error }

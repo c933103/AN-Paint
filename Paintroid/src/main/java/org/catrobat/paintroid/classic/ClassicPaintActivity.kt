@@ -27,6 +27,7 @@ import android.widget.*
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ClassicPaintActivity : Activity() {
     override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(AppLanguage.wrap(base)) }
@@ -124,7 +125,10 @@ class ClassicPaintActivity : Activity() {
     private var autosaveBlocked = false
     private var recoveryNotice: UiMessage? = null
     private var recoveryExport: File? = null
+    private var draftCancellation: AtomicBoolean? = null
     private var autosaving = false
+    private var openPrompt: AlertDialog? = null
+    private var awaitingOpenResult = false
     private var stopped = false
     private var draftStatus: UiMessage = UiMessage.Resource(R.string.ui_draft_not_saved_yet)
     private val saveDraft = Runnable { saveDraftIfReady() }
@@ -327,7 +331,11 @@ class ClassicPaintActivity : Activity() {
                 val onClick={action.second();refreshCommandPanel(name)}
                 return (action.icon?.let {panelButton(action.first,"command_${name}_$index",it,onClick)}
                     ?: button(action.first,"command_${name}_$index",onClick)).apply {
-                    isEnabled=menuActionEnabled();columnHeightDp=112
+                    isEnabled=menuActionEnabled(action.definition);columnHeightDp=112
+                    if(action.definition==EditorCommand.OPEN) {
+                        // Opening the picker is read-only, even while a draft owns the pixels.
+                        setOnClickListener {if(menuActionEnabled(action.definition)) onClick()}
+                    }
                     if(name=="File") {minHeight=dp(56);minimumHeight=dp(56)}
                     if(name=="View" && index==1) {
                         LocaleTooltip.setHelpAction(this) {message(ui(R.string.ui_pixel_grid_help33));true}
@@ -468,7 +476,7 @@ class ClassicPaintActivity : Activity() {
     }
     private fun refreshCommandPanel(name: String) {
         menuActions(name).forEachIndexed {index,action ->
-            root.findViewWithTag<Button>("command_${name}_$index")?.let {it.text=action.first;it.contentDescription=action.first;it.isEnabled=menuActionEnabled()}
+            root.findViewWithTag<Button>("command_${name}_$index")?.let {it.text=action.first;it.contentDescription=action.first;it.isEnabled=menuActionEnabled(action.definition)}
         }
         if(name=="View") syncViewStates()
     }
@@ -850,7 +858,7 @@ class ClassicPaintActivity : Activity() {
     private fun menuActions(name: String): List<PanelCommand> = when(name) {
         "File"->(listOf<Pair<EditorCommand,()->Unit>>(
             EditorCommand.NEW to {confirmReplacement {dimensionsDialog(false,true)}},
-            EditorCommand.OPEN to {confirmReplacement {launchOpen(false)}},
+            EditorCommand.OPEN to {confirmReplacement(openingFile=true) {launchOpen(false)}},
             EditorCommand.SAVE to {requestSave(false)},
             EditorCommand.SAVE_AS to {showSaveOptions(savedTarget?.options?.format ?: ImageFormat.PNG)},
             EditorCommand.EXPORT to {showSaveOptions(exportOptions.format,export=true)},
@@ -888,7 +896,10 @@ class ClassicPaintActivity : Activity() {
         )
         else->emptyList()
     }
-    private fun menuActionEnabled()=!busy
+    private fun menuActionEnabled(command: EditorCommand) =
+        if(command==EditorCommand.OPEN) !awaitingOpenResult && openPrompt==null &&
+            (!busy || (autosaving && operationsInFlight==1))
+        else !busy
     private fun showAboutOptions() {
         val actions=listOf(
             ui(R.string.ui_about_copyright_licence) to {LegalInfo.showAbout(this)},
@@ -1086,34 +1097,81 @@ class ClassicPaintActivity : Activity() {
         }.show()
     }
 
-    private fun confirmReplacement(action: () -> Unit) {
-        paintCanvas.applyPending()
-        if (!document.dirty) { action(); return }
-        EditorDialogBuilder(this).setTitle(ui(R.string.ui_save_your_changes)).setMessage(ui(R.string.ui_your_current_image_has_unsaved_changes))
-            .setPositiveButton(ui(R.string.ui_save_a5d0d9)) { _, _ -> afterSave = action; requestSave(false) }
-            .setNeutralButton(ui(R.string.ui_discard_changes23)) { _, _ -> action() }.setNegativeButton(ui(R.string.ui_keep_editing23), null).show()
+    private fun confirmReplacement(openingFile: Boolean = false, action: () -> Unit) {
+        // Committing a trim or shape can copy the whole canvas into undo history.
+        // Leave it editable until Save is chosen or a replacement actually succeeds.
+        if (!openingFile) paintCanvas.applyPending()
+        else if (!busy && paintCanvas.hasActiveGesture) paintCanvas.pauseGesture()
+        if (!document.dirty && !paintCanvas.hasPendingEdit && document.selection?.floating != true) {
+            action()
+            return
+        }
+        val prompt=EditorDialogBuilder(this).setTitle(ui(R.string.ui_save_your_changes))
+            .setMessage(ui(R.string.ui_your_current_image_has_unsaved_changes))
+            .setPositiveButton(ui(R.string.ui_save_a5d0d9)) { _, _ ->
+                editAction {
+                    if(openingFile) paintCanvas.applyPending()
+                    afterSave = action
+                    requestSave(false)
+                }
+            }
+            .setNeutralButton(ui(R.string.ui_discard_changes23)) { _, _ -> action() }
+            .setNegativeButton(ui(R.string.ui_keep_editing23), null).show()
+        if(openingFile) {
+            openPrompt=prompt
+            autosaveHandler.removeCallbacks(saveDraft)
+            prompt.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=!busy
+            prompt.setOnDismissListener {
+                if(openPrompt===prompt) {
+                    openPrompt=null
+                    enqueuePendingDraft()
+                    if(!isDestroyed) refreshCommandPanel("File")
+                }
+            }
+        }
     }
 
     fun launchOpen(import: Boolean) {
-        if (busy) return
-        launchPicker(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        if (busy && (import || !autosaving || operationsInFlight!=1)) return
+        if (!import) {
+            if(awaitingOpenResult) return
+            awaitingOpenResult=true
+            autosaveHandler.removeCallbacks(saveDraft)
+        }
+        val launched=launchPicker(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             // Some otherwise valid images are labelled as generic binary by providers.
             type = "*/*"
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }, if (import) IMPORT_IMAGE else OPEN_IMAGE)
+        if (!import) {
+            if (launched) draftCancellation?.set(true)
+            else finishOpenPicker()
+        }
     }
 
-    private fun launchPicker(intent: Intent, request: Int) {
-        try { startActivityForResult(intent, request) }
-        catch (_: ActivityNotFoundException) {
-            if (intent.action == Intent.ACTION_OPEN_DOCUMENT) {
-                try { startActivityForResult(Intent(intent).setAction(Intent.ACTION_GET_CONTENT), request); return }
-                catch (_: ActivityNotFoundException) { /* Explain the missing picker below. */ }
+    private fun finishOpenPicker() {
+        awaitingOpenResult=false
+        enqueuePendingDraft()
+        refreshCommandPanel("File")
+    }
+
+    private fun launchPicker(intent: Intent, request: Int): Boolean {
+        try {
+            try { startActivityForResult(intent, request) }
+            catch (missing: ActivityNotFoundException) {
+                if (intent.action != Intent.ACTION_OPEN_DOCUMENT) throw missing
+                startActivityForResult(Intent(intent).setAction(Intent.ACTION_GET_CONTENT), request)
             }
+            return true
+        } catch (_: ActivityNotFoundException) {
             afterSave = null
             message(ui(R.string.ui_android_could_not_find_a_file_picker_enable))
-        } catch (e: SecurityException) { afterSave = null; message(ui(R.string.ui_android_blocked_the_file_picker, e.message)) }
+        } catch (e: SecurityException) {
+            afterSave = null
+            message(ui(R.string.ui_android_blocked_the_file_picker, e.message))
+        }
+        return false
     }
 
     private fun requestSave(jpeg: Boolean) {
@@ -1190,6 +1248,7 @@ class ClassicPaintActivity : Activity() {
         } else handleActivityResult(requestCode,resultCode,data)
     }
     private fun handleActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
+        if (requestCode==OPEN_IMAGE && awaitingOpenResult) finishOpenPicker()
         if (resultCode != RESULT_OK) {
             if(requestCode==GALLERY_IMAGE) {
                 galleryCreditSessionToken?.let {token ->runCatching {CreditEditSession.open(filesDir,token,restoreDraft=false)}.getOrNull()?.let {
@@ -1345,7 +1404,14 @@ class ClassicPaintActivity : Activity() {
                             // An assembly result replaces every canvas pixel. Preserve the previous
                             // image and its credits in Undo, but do not attribute the new composite
                             // to unrelated gallery sources from the previous canvas.
-                            else { paintCanvas.cancelPending(); document.replace(bitmap,asEdit,retainCredits=false);unrestoredCreditSessionToken=null; documentName=DocumentName.Named(source.name);savedTarget=null; paintCanvas.fit() }
+                            else {
+                                document.replace(bitmap,asEdit,retainCredits=false,historyCleanup=worker)
+                                paintCanvas.cancelPending()
+                                unrestoredCreditSessionToken=null
+                                documentName=DocumentName.Named(source.name)
+                                savedTarget=null
+                                paintCanvas.fit()
+                            }
                             endIo()
                         } catch (error: Exception) {
                             if (document.bitmap !== bitmap && document.selection?.image !== bitmap) bitmap.recycle()
@@ -1433,7 +1499,15 @@ class ClassicPaintActivity : Activity() {
         return uri.lastPathSegment?.substringAfterLast('/') ?: ui(R.string.ui_menu_image)
     }
     private fun beginIo() { operationsInFlight++; busy = true; lastIoError = null; paintCanvas.isEnabled = false; updateStatus() }
-    private fun endIo() { operationsInFlight = (operationsInFlight - 1).coerceAtLeast(0); busy = operationsInFlight > 0; paintCanvas.isEnabled = !busy; updateStatus(); if (!busy && autosaveReady && draftGeneration != savedDraftGeneration && draftGeneration != failedDraftGeneration) { autosaveHandler.removeCallbacks(saveDraft); autosaveHandler.postDelayed(saveDraft,if (stopped) 0 else 1500) }; if(!busy) deliverPendingInputs() }
+    private fun endIo() {
+        operationsInFlight = (operationsInFlight - 1).coerceAtLeast(0)
+        busy = operationsInFlight > 0
+        paintCanvas.isEnabled = !busy
+        openPrompt?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=!busy
+        updateStatus()
+        enqueuePendingDraft()
+        if (!busy) deliverPendingInputs()
+    }
     private fun ioFailed(prefix: String, e: Throwable) {
         runOnUiThread { if (!isDestroyed) { afterSave = null; endIo(); lastIoError = "$prefix. ${e.message ?: ui(R.string.ui_try_a_different_file_or_location)}"; message(lastIoError!!) } }
     }
@@ -1604,8 +1678,18 @@ class ClassicPaintActivity : Activity() {
     private fun scheduleAutosave() {
         if (!autosaveReady || autosaveBlocked || isDestroyed) return
         draftGeneration++;draftStatus=UiMessage.Resource(R.string.ui_draft_pending)
+        enqueuePendingDraft()
+    }
+
+    // A normal background transition still saves, including while the prompt
+    // is visible. Only a launched replacement picker defers the stop write.
+    private fun draftDue() = autosaveReady && !autosaveBlocked && !isDestroyed &&
+        !awaitingOpenResult && (openPrompt==null || stopped) &&
+        draftGeneration!=savedDraftGeneration && draftGeneration!=failedDraftGeneration
+
+    private fun enqueuePendingDraft() {
         autosaveHandler.removeCallbacks(saveDraft)
-        autosaveHandler.postDelayed(saveDraft,if (stopped) 0 else 1500)
+        if (!busy && draftDue()) autosaveHandler.postDelayed(saveDraft,if (stopped) 0 else 1500)
     }
     private fun draftMetadata(): JSONObject = JSONObject().apply {
         put("version",1);documentName.writeTo(this);put("dirty",document.dirty)
@@ -1619,26 +1703,34 @@ class ClassicPaintActivity : Activity() {
         document.selection?.takeIf { it.floating }?.let { s -> put("floating_rect",JSONArray(listOf(s.rect.left,s.rect.top,s.rect.right,s.rect.bottom)));put("floating_rotation",s.rotation.toDouble());s.outline?.let { put("selection_outline",SelectionOutline.write(it)) } }
     }
     private fun saveDraftIfReady() {
-        if (!autosaveReady || autosaveBlocked || isDestroyed || draftGeneration==savedDraftGeneration || draftGeneration==failedDraftGeneration) return
-        if (busy || paintCanvas.hasActiveGesture) { autosaveHandler.postDelayed(saveDraft,400);return }
+        if (busy || !draftDue()) return // endIo rechecks pending generations.
+        if (paintCanvas.hasActiveGesture) { autosaveHandler.postDelayed(saveDraft,400);return }
         val generation=draftGeneration
         val image=document.bitmap
         val floating=document.selection?.takeIf { it.floating }?.image
         val metadata=draftMetadata()
         val history=document.historySnapshot()
         val creditSessions=creditAdoptionReceipts(metadata,history)
+        val cancellation=AtomicBoolean()
+        draftCancellation=cancellation
         autosaving=true;beginIo()
+        openPrompt?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled=false
         autosave.submitWrite(worker) {
             var error: Throwable?=null
+            var cancelled=false
             try {
-                autosave.write(image,floating,metadata,history);savedDraftGeneration=generation
+                autosave.write(image,floating,metadata,history,cancellation::get)
+                savedDraftGeneration=generation
                 retireCreditSessions(creditSessions,metadata,history)
                 File(filesDir,"classic-recovery.png").delete()
-            } catch (e: Exception) { error=e } catch (e: OutOfMemoryError) { error=e }
+            } catch (_: AutosaveStore.WriteCancelled) { cancelled=true }
+              catch (e: Exception) { error=e } catch (e: OutOfMemoryError) { error=e }
             val failure=error
             runOnUiThread { if (!isDestroyed) {
+                draftCancellation=null
                 autosaving=false
-                if (failure==null) { creditSessions.forEach {(token,revision) ->if(adoptedCreditSessions[token]==revision) adoptedCreditSessions.remove(token)};draftStatus=UiMessage.Resource(R.string.ui_draft_saved);autosaveError=null }
+                if (cancelled) draftStatus=UiMessage.Resource(R.string.ui_draft_pending)
+                else if (failure==null) { creditSessions.forEach {(token,revision) ->if(adoptedCreditSessions[token]==revision) adoptedCreditSessions.remove(token)};draftStatus=UiMessage.Resource(R.string.ui_draft_saved);autosaveError=null }
                 else { failedDraftGeneration=generation;autosaveError=failure.message?.let {UiMessage.Literal(it)};draftStatus=UiMessage.Resource(R.string.ui_autosave_failed_use_save) }
                 endIo()
             } }
@@ -1656,7 +1748,9 @@ class ClassicPaintActivity : Activity() {
         super.onStop();stopped=true
         if (::document.isInitialized && autosaveReady) {
             if (!busy) paintCanvas.pauseGesture()
-            scheduleAutosave();autosaveHandler.removeCallbacks(saveDraft);saveDraftIfReady()
+            if (!awaitingOpenResult) {
+                scheduleAutosave();autosaveHandler.removeCallbacks(saveDraft);saveDraftIfReady()
+            }
         }
     }
     override fun onBackPressed() { if(!startupReady) {finish();return}; if(fullscreen) {fullscreen=false;syncFullscreen()} else if (!busy) confirmReplacement { finish() } }
@@ -1668,6 +1762,7 @@ class ClassicPaintActivity : Activity() {
             if(::startup.isInitialized) startup.cancel()
             worker.shutdown();super.onDestroy();return
         }
+        openPrompt?.setOnDismissListener(null);openPrompt?.dismiss();openPrompt=null
         imageCreditEditor?.dismissForRecreation();imageCreditEditor=null
         creditSessionRestoreError?.dismiss();creditSessionRestoreError=null
         importSelection?.dispose();importSelection=null

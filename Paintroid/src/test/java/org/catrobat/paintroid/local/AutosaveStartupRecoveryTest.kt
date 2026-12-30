@@ -100,6 +100,33 @@ class AutosaveStartupRecoveryTest {
             assertArrayEquals(original,snapshot.value.readBytes());assertFalse(store.isCurrent(snapshot))
         } finally {pixels.recycle()}
     }
+    @Test fun cancelledOpenDraftRollsBackAnAlreadyStartedAtomicWrite() {
+        val store=AutosaveStore(temporary.newFolder())
+        val old=image(Color.BLUE)
+        val pending=image(Color.MAGENTA)
+        try {
+            store.write(old,null,metadata("last complete"))
+            val original=store.file.readBytes()
+            var started=false
+            ReflectionHelpers.setField(store,"atomic",object: AtomicFile(store.file) {
+                override fun startWrite()=super.startWrite().also {started=true}
+            })
+            try {
+                store.submitWrite(Executor {it.run()}) {
+                    store.write(pending,null,metadata("discarded"),cancelled={started})
+                }
+                fail("Cancelled transaction was published")
+            } catch (_: AutosaveStore.WriteCancelled) {}
+            assertTrue(started)
+            assertArrayEquals(original,store.file.readBytes())
+            val draft=store.read {_,_->}
+            try {assertEquals(Color.BLUE,draft.image.getPixel(2,3))}
+            finally {draft.image.recycle()}
+            store.write(pending,null,metadata("next"))
+            assertFalse(original.contentEquals(store.file.readBytes()))
+        } finally {old.recycle();pending.recycle()}
+    }
+
     @Test fun explicitSyncFailurePreservesOldDraftAndPreventsPostWriteRetirement() {
         val store=AutosaveStore(temporary.newFolder());val old=image(Color.BLUE);val newer=image(Color.MAGENTA)
         var originalStream: FileOutputStream?=null
